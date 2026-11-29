@@ -444,6 +444,35 @@ namespace bpm
 		}
 		m_section_highlight_y = approach(m_section_highlight_y, ys[m_section], 1.0 / 60.0, 22.0);
 
+		// Scroll the sections when they don't fit above the bottom bar
+		const qreal top = 96.0;
+		const qreal bottom = size.height() - metrics::bottom_bar_height - 20.0;
+		const qreal max_scroll = std::max(0.0, y - 4.0 - bottom);
+		qreal scroll_target = std::clamp(m_sidebar_scroll, 0.0, max_scroll);
+
+		if (max_scroll > 0.0)
+		{
+			const qreal sel_top = ys[m_section] - 64.0;
+			const qreal sel_bottom = ys[m_section] + 60.0 + 64.0;
+
+			if (sel_top - scroll_target < top)
+			{
+				scroll_target = sel_top - top;
+			}
+			else if (sel_bottom - scroll_target > bottom)
+			{
+				scroll_target = sel_bottom - bottom;
+			}
+
+			scroll_target = std::clamp(scroll_target, 0.0, max_scroll);
+		}
+
+		m_sidebar_scroll = max_scroll > 0.0 ? approach(m_sidebar_scroll, scroll_target, 1.0 / 60.0, 18.0) : 0.0;
+
+		p.save();
+		p.setClipRect(QRectF(0, top - 10, width, bottom - top + 10), Qt::IntersectClip);
+		p.translate(0, -m_sidebar_scroll);
+
 		// Highlight of the selected section with a bright bar on the left
 		{
 			const QRectF rect(0, m_section_highlight_y, width, 60);
@@ -487,6 +516,8 @@ namespace bpm
 			p.setPen(i == m_section ? colors::text : QColor(200, 205, 225));
 			p.drawText(QRectF(text_x, rect.top(), width - text_x - 20, rect.height()), Qt::AlignLeft | Qt::AlignVCenter, section.name);
 		}
+
+		p.restore();
 	}
 
 	void list_page::paint_items(QPainter& p, const QRectF& area)

@@ -79,6 +79,8 @@ namespace bpm
 
 		void relaunch_game(std::function<void()> action, const QString& loading_text);
 		void exit_game(bool savestate);
+
+		void save_savestate_preview();
 		void quit_from_game();
 
 		void open_pad_settings(const game_ptr& game);

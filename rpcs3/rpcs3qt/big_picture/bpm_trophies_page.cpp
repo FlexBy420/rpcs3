@@ -583,7 +583,7 @@ namespace bpm
 			if (game.last_unlock.isValid())
 			{
 				p.setPen(dim);
-				p.drawText(QRectF(tx, row.top() + 72, tw, 32), Qt::AlignRight | Qt::AlignVCenter, tr_bpm("Last earned %0").arg(QLocale().toString(game.last_unlock.date(), QLocale::ShortFormat)));
+				p.drawText(QRectF(tx, row.top() + 72, tw, 32), Qt::AlignRight | Qt::AlignVCenter, tr_bpm("Last earned %0").arg(format_date(game.last_unlock.date())));
 			}
 		}
 
@@ -808,7 +808,7 @@ namespace bpm
 		case button::down: if (m_selected + 1 < count) m_selected++; break;
 		case button::l2: m_selected = m_selected > 6 ? m_selected - 6 : 0; break;
 		case button::r2: if (count) m_selected = std::min(m_selected + 6, count - 1); break;
-		case button::square:
+		case button::triangle:
 		{
 			// Quick way to change the order
 			const int modes = static_cast<int>(sort_mode::count);
@@ -817,7 +817,7 @@ namespace bpm
 			play_ui_sound(ui_sound::cursor);
 			return;
 		}
-		case button::triangle:
+		case button::square:
 			play_ui_sound(ui_sound::accept);
 			open_options();
 			return;
@@ -836,7 +836,7 @@ namespace bpm
 
 	std::vector<hint> trophy_list_page::hints() const
 	{
-		return { { button::square, tr_bpm("Sort: %0").arg(sort_name()) }, { button::triangle, tr_bpm("Options") }, { button::cancel, tr_bpm("Back") } };
+		return { { button::square, tr_bpm("Options") }, { button::triangle, tr_bpm("Sort: %0").arg(sort_name()) }, { button::cancel, tr_bpm("Back") } };
 	}
 
 	void trophy_list_page::update(double dt)
@@ -861,7 +861,6 @@ namespace bpm
 			summary += QStringLiteral("  |  ") + tr_bpm("%0 shown").arg(m_order.size());
 		}
 
-		summary += QStringLiteral("  |  ") + tr_bpm("Sort: %0").arg(sort_name());
 
 		const QFont summary_font = make_font(22, QFont::DemiBold, 1.0);
 		p.setFont(summary_font);
@@ -981,7 +980,7 @@ namespace bpm
 			p.drawText(QRectF(row.right() - right_w, row.top() + 12, right_w - 70, 36), Qt::AlignRight | Qt::AlignVCenter, grade_name(trophy.grade));
 			p.setPen(dim);
 			p.drawText(QRectF(row.right() - right_w, row.top() + 50, right_w - 24, 34), Qt::AlignRight | Qt::AlignVCenter,
-				trophy.unlocked ? (trophy.time.isValid() ? QLocale().toString(trophy.time, QLocale::ShortFormat) : tr_bpm("Earned")) : tr_bpm("Not earned"));
+				trophy.unlocked ? (trophy.time.isValid() ? format_date_time(trophy.time) : tr_bpm("Earned")) : tr_bpm("Not earned"));
 		}
 
 		p.restore();

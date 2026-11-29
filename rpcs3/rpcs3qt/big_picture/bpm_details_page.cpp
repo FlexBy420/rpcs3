@@ -4,6 +4,7 @@
 #include "bpm_window.h"
 
 #include "Emu/system_utils.hpp"
+#include "Emu/savestate_utils.hpp"
 #include "Utilities/File.h"
 
 #include <QCoreApplication>
@@ -15,6 +16,8 @@
 #include <QtConcurrent>
 
 #include <algorithm>
+
+LOG_CHANNEL(gui_log, "GUI");
 
 namespace bpm
 {
@@ -29,6 +32,108 @@ namespace bpm
 	{
 		build_actions();
 		load_screenshots();
+		load_savestates();
+	}
+
+	void details_page::load_savestates()
+	{
+		using result_t = std::vector<savestate_entry>;
+
+		auto* watcher = new QFutureWatcher<result_t>(&m_window);
+		QObject::connect(watcher, &QFutureWatcher<result_t>::finished, &m_window, [this, watcher, alive = m_alive]()
+		{
+			watcher->deleteLater();
+
+			if (*alive)
+			{
+				*m_savestates = watcher->result();
+				m_save_selected = std::min(m_save_selected, m_savestates->empty() ? 0 : m_savestates->size() - 1);
+				m_save_focus.assign(m_savestates->size(), 0.0);
+
+				if (m_savestates->empty())
+				{
+					m_row = 0;
+				}
+			}
+		});
+
+		watcher->setFuture(QtConcurrent::run([serial = m_game->info->serial, path = m_game->info->path]()
+		{
+			result_t result;
+
+			for (s64 rel_id = 1; rel_id <= 50; rel_id++)
+			{
+				const std::string file = get_savestate_file(serial, path, rel_id);
+
+				if (file.empty())
+				{
+					break;
+				}
+
+				savestate_entry entry;
+				entry.path = file;
+				entry.compatible = is_savestate_compatible(file);
+
+				if (fs::stat_t stat{}; fs::get_stat(file, stat))
+				{
+					entry.time = QDateTime::fromSecsSinceEpoch(stat.mtime);
+				}
+
+				if (QImage preview(QString::fromStdString(game_library::savestate_preview_path(file))); !preview.isNull())
+				{
+					entry.preview = preview.scaledToHeight(180, Qt::SmoothTransformation);
+				}
+
+				result.push_back(std::move(entry));
+			}
+
+			return result;
+		}));
+	}
+
+	void details_page::delete_savestate(usz index)
+	{
+		if (index >= m_savestates->size())
+		{
+			return;
+		}
+
+		const savestate_entry& entry = (*m_savestates)[index];
+		const QString when = format_date_time(entry.time);
+
+		m_window.ask(tr_bpm("Delete Savestate"), tr_bpm("Delete the savestate from %0? This can't be undone.").arg(when), tr_bpm("Delete"), [this, alive = m_alive, path = entry.path]()
+		{
+			if (!fs::remove_file(path))
+			{
+				gui_log.error("Big Picture Mode: failed to delete the savestate '%s' (%s)", path, fs::g_tls_error);
+				m_window.show_message(tr_bpm("Delete Savestate"), tr_bpm("The savestate could not be deleted."), true);
+				return;
+			}
+
+			gui_log.success("Big Picture Mode: deleted the savestate '%s'", path);
+
+			if (const std::string preview = game_library::savestate_preview_path(path); fs::is_file(preview))
+			{
+				fs::remove_file(preview);
+			}
+
+			// The newest savestate of the game may be another one now
+			m_window.library().scan_savestates();
+
+			if (!*alive)
+			{
+				return;
+			}
+
+			std::erase_if(*m_savestates, [&path](const savestate_entry& e) { return e.path == path; });
+			m_save_selected = std::min(m_save_selected, m_savestates->empty() ? 0 : m_savestates->size() - 1);
+			m_save_focus.assign(m_savestates->size(), 0.0);
+
+			if (m_savestates->empty())
+			{
+				m_row = 0;
+			}
+		}, true);
 	}
 
 	void details_page::load_screenshots()
@@ -111,12 +216,69 @@ namespace bpm
 
 		for (usz i = 0; i < m_focus.size(); i++)
 		{
-			m_focus[i] = approach(m_focus[i], i == m_selected ? 1.0 : 0.0, dt, 20.0);
+			m_focus[i] = approach(m_focus[i], m_row == 0 && i == m_selected ? 1.0 : 0.0, dt, 20.0);
+		}
+
+		m_save_scroll = approach(m_save_scroll, m_save_scroll_target, dt, 12.0);
+
+		for (usz i = 0; i < m_save_focus.size(); i++)
+		{
+			m_save_focus[i] = approach(m_save_focus[i], m_row == 1 && i == m_save_selected ? 1.0 : 0.0, dt, 20.0);
 		}
 	}
 
 	void details_page::on_button(button btn, bool is_repeat)
 	{
+		if (m_row == 1 && !m_savestates->empty())
+		{
+			switch (btn)
+			{
+			case button::left:
+				if (m_save_selected > 0)
+				{
+					m_save_selected--;
+					play_ui_sound(ui_sound::cursor);
+				}
+				return;
+			case button::right:
+				if (m_save_selected + 1 < m_savestates->size())
+				{
+					m_save_selected++;
+					play_ui_sound(ui_sound::cursor);
+				}
+				return;
+			case button::up:
+				m_row = 0;
+				play_ui_sound(ui_sound::cursor);
+				return;
+			case button::down:
+				return;
+			case button::confirm:
+				if (!is_repeat && m_save_selected < m_savestates->size())
+				{
+					const savestate_entry& entry = (*m_savestates)[m_save_selected];
+
+					if (!entry.compatible)
+					{
+						m_window.show_message(tr_bpm("Savestate"), tr_bpm("This savestate was created by an incompatible version of RPCS3 and can't be loaded."), true);
+						return;
+					}
+
+					m_window.launch_game(m_game, m_save_rect, cfg_mode::custom, entry.path);
+				}
+				return;
+			case button::triangle:
+				if (!is_repeat)
+				{
+					play_ui_sound(ui_sound::accept);
+					delete_savestate(m_save_selected);
+				}
+				return;
+			default:
+				break;
+			}
+		}
+
 		switch (btn)
 		{
 		case button::left:
@@ -130,6 +292,13 @@ namespace bpm
 			if (m_selected + 1 < m_actions.size())
 			{
 				m_selected++;
+				play_ui_sound(ui_sound::cursor);
+			}
+			break;
+		case button::down:
+			if (m_row == 0 && !m_savestates->empty())
+			{
+				m_row = 1;
 				play_ui_sound(ui_sound::cursor);
 			}
 			break;
@@ -162,6 +331,15 @@ namespace bpm
 		if (!m_window.library().back_cover(m_game).isNull())
 		{
 			result.push_back({ button::select, m_show_back ? tr_bpm("Front cover") : tr_bpm("Back cover") });
+		}
+
+		if (m_row == 1 && !m_savestates->empty())
+		{
+			result.push_back({ button::triangle, tr_bpm("Delete") });
+			result.push_back({ button::square, tr_bpm("Play") });
+			result.push_back({ button::confirm, tr_bpm("Load") });
+			result.push_back({ button::cancel, tr_bpm("Back") });
+			return result;
 		}
 
 		result.push_back({ button::square, tr_bpm("Play") });
@@ -339,11 +517,13 @@ namespace bpm
 		// Savestate
 		p.setFont(make_font(19));
 
-		if (!m_game->savestate.empty())
+		if (!m_game->savestate.empty() && m_savestates->empty())
 		{
 			draw_text_shadowed(p, QRectF(x, y - 40, w, 30), Qt::AlignLeft | Qt::AlignVCenter,
-				tr_bpm("Last savestate: %0").arg(QLocale().toString(m_game->savestate_time, QLocale::ShortFormat)), QColor(205, 212, 222));
+				tr_bpm("Last savestate: %0").arg(format_date_time(m_game->savestate_time)), QColor(205, 212, 222));
 		}
+
+		paint_savestates(p, x, y, w);
 
 		// Screenshots
 		if (!m_screenshots->empty())
@@ -385,5 +565,122 @@ namespace bpm
 		}
 
 		p.restore();
+	}
+
+	void details_page::paint_savestates(QPainter& p, qreal x, qreal& y, qreal w)
+	{
+		if (m_savestates->empty())
+		{
+			return;
+		}
+
+		p.setFont(make_font(20, QFont::Bold, 2.0));
+		draw_text_shadowed(p, QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, (tr_bpm("Savestates") + QStringLiteral("  |  ") + QString::number(m_savestates->size())).toUpper(), colors::text);
+		y += 44;
+
+		constexpr qreal card_h = 150.0;
+		constexpr qreal card_w = card_h * 16.0 / 9.0;
+		constexpr qreal gap = 16.0;
+		const qreal pitch = card_w + gap;
+
+		// Keep the selected savestate visible
+		const qreal sel_x = m_save_selected * pitch;
+		qreal target = m_save_scroll_target;
+		if (sel_x - target < 0) target = sel_x;
+		if (sel_x + card_w - target > w) target = sel_x + card_w - w;
+		m_save_scroll_target = std::clamp(target, 0.0, std::max(0.0, m_savestates->size() * pitch - gap - w));
+
+		game_library& lib = m_window.library();
+		const QPixmap fallback = lib.background(m_game);
+		const QFont date_font = make_font(17, QFont::DemiBold);
+		const QFont chip_font = make_font(14, QFont::Bold, 1.0);
+
+		p.save();
+		p.setClipRect(QRectF(x - 14, y - 14, w + 28, card_h + 28), Qt::IntersectClip);
+
+		for (usz i = 0; i < m_savestates->size(); i++)
+		{
+			const qreal cx = x + i * pitch - m_save_scroll;
+
+			if (cx + card_w < x - 20 || cx > x + w + 20)
+			{
+				continue;
+			}
+
+			const savestate_entry& entry = (*m_savestates)[i];
+			const qreal focus = i < m_save_focus.size() ? m_save_focus[i] : 0.0;
+			const qreal grow = 8.0 * focus;
+			const QRectF rect(cx - grow / 2, y - grow / 2, card_w + grow, card_h + grow);
+
+			if (i == m_save_selected)
+			{
+				m_save_rect = rect;
+			}
+
+			p.save();
+			p.setPen(Qt::NoPen);
+			p.setBrush(QColor(0, 0, 0, 120));
+			p.drawRoundedRect(rect.translated(0, 4), 8, 8);
+
+			QPainterPath clip;
+			clip.addRoundedRect(rect, 8, 8);
+			p.setClipPath(clip, Qt::IntersectClip);
+			p.fillRect(rect, colors::deep_midnight);
+
+			if (!entry.preview.isNull())
+			{
+				draw_pixmap_cover(p, rect, QPixmap::fromImage(entry.preview));
+			}
+			else if (!fallback.isNull())
+			{
+				p.setOpacity(p.opacity() * 0.45);
+				draw_pixmap_cover(p, rect, fallback);
+				p.setOpacity(1.0);
+			}
+
+			if (!entry.compatible)
+			{
+				p.fillRect(rect, QColor(0, 0, 0, 140));
+			}
+
+			QLinearGradient shade(rect.topLeft(), rect.bottomLeft());
+			shade.setColorAt(0.5, QColor(0, 0, 0, 0));
+			shade.setColorAt(1.0, QColor(0, 0, 0, 210));
+			p.fillRect(rect, shade);
+
+			p.setFont(date_font);
+			draw_text_shadowed(p, QRectF(rect.left() + 12, rect.bottom() - 38, rect.width() - 24, 30), Qt::AlignLeft | Qt::AlignVCenter,
+				elide_text(p, date_font, entry.time.isValid() ? format_date_time(entry.time) : QString(), rect.width() - 24), colors::text);
+
+			if (!entry.compatible || i == 0)
+			{
+				const QString text = (entry.compatible ? tr_bpm("Newest") : tr_bpm("Incompatible")).toUpper();
+				const qreal tw = text_width(p, chip_font, text) + 18;
+				const QRectF chip(rect.left() + 10, rect.top() + 10, tw, 24);
+				p.setPen(Qt::NoPen);
+				p.setBrush(entry.compatible ? colors::deep_purple : colors::peach);
+				p.drawRoundedRect(chip, 12, 12);
+				p.setFont(chip_font);
+				p.setPen(entry.compatible ? colors::text : colors::deepest_midnight);
+				p.drawText(chip, Qt::AlignCenter | Qt::TextDontClip, text);
+			}
+
+			p.restore();
+
+			p.setPen(QPen(colors::plate_border, 1.5));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(rect, 8, 8);
+
+			if (focus > 0.0)
+			{
+				QColor ring = colors::focus;
+				ring.setAlphaF(static_cast<float>(focus));
+				p.setPen(QPen(ring, 4.0));
+				p.drawRoundedRect(rect.adjusted(-3, -3, 3, 3), 10, 10);
+			}
+		}
+
+		p.restore();
+		y += card_h + 40;
 	}
 }

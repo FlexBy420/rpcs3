@@ -18,6 +18,7 @@
 #include "rpcs3qt/user_account.h"
 #include "Emu/System.h"
 #include "Emu/system_progress.hpp"
+#include "Emu/savestate_utils.hpp"
 #include "Emu/RSX/RSXThread.h"
 #include "Emu/RSX/Overlays/Shaders/shader_loading_dialog_native.h"
 
@@ -166,6 +167,9 @@ namespace bpm
 		m_play_music = m_gui_settings->GetValue(settings::play_music).toBool();
 		set_ui_sounds_enabled(m_gui_settings->GetValue(settings::ui_sounds).toBool());
 		m_ui_scale = std::clamp(m_gui_settings->GetValue(settings::ui_scale).toInt(), settings::ui_scale_min, settings::ui_scale_max) / 100.0;
+		set_date_time_format(
+			static_cast<date_format>(std::clamp(m_gui_settings->GetValue(settings::date_format).toInt(), 0, static_cast<int>(date_format::count) - 1)),
+			static_cast<time_format>(std::clamp(m_gui_settings->GetValue(settings::time_format).toInt(), 0, static_cast<int>(time_format::count) - 1)));
 
 		for (const auto& p : m_pages)
 		{
@@ -601,6 +605,40 @@ namespace bpm
 		}
 	}
 
+	void window::save_savestate_preview()
+	{
+		if (m_game_frame.isNull() || Emu.IsStopped())
+		{
+			return;
+		}
+
+		// The emulator picks the same file name when it creates the savestate
+		const std::string savestate = get_savestate_file(Emu.GetTitleID(), Emu.GetBoot(), 0, umax);
+
+		if (savestate.empty())
+		{
+			return;
+		}
+
+		const std::string path = game_library::savestate_preview_path(savestate);
+
+		if (!fs::create_path(fs::get_parent_dir(path)))
+		{
+			gui_log.error("Big Picture Mode: could not create the savestate directory for '%s' (%s)", path, fs::g_tls_error);
+			return;
+		}
+
+		const QImage preview = m_game_frame.toImage().scaledToHeight(360, Qt::SmoothTransformation);
+
+		if (!preview.save(QString::fromStdString(path), "JPG", 85))
+		{
+			gui_log.error("Big Picture Mode: could not save the savestate picture '%s'", path);
+			return;
+		}
+
+		gui_log.notice("Big Picture Mode: saved the savestate picture '%s'", path);
+	}
+
 	void window::exit_game(bool savestate)
 	{
 		if (m_state != state::game_menu)
@@ -628,6 +666,7 @@ namespace bpm
 
 		if (savestate)
 		{
+			save_savestate_preview();
 			Emu.Kill(false, true);
 		}
 		else
@@ -1763,19 +1802,12 @@ namespace bpm
 
 		// Clock
 		const QFont clock_font = make_font(32, QFont::DemiBold);
-		const QString clock = now.toString(QStringLiteral("HH:mm"));
+		const QString clock = format_time(now.time());
 		const qreal clock_w = text_width(p, clock_font, clock);
 		p.setFont(clock_font);
 		draw_text_shadowed(p, QRectF(right - clock_w, center_y - 22, clock_w, 44), Qt::AlignRight | Qt::AlignVCenter, clock, colors::text);
 
-		// Date
-		const QFont date_font = make_font(20, QFont::Normal, 0.5);
-		const QString date = QLocale().toString(now.date(), QStringLiteral("ddd d MMM")).toUpper();
-		const qreal date_w = text_width(p, date_font, date);
-		p.setFont(date_font);
-		draw_text_shadowed(p, QRectF(right - clock_w - 24 - date_w, center_y - 22, date_w, 44), Qt::AlignRight | Qt::AlignVCenter, date, QColor(220, 225, 232));
-
-		qreal x = right - clock_w - 24 - date_w - 32;
+		qreal x = right - clock_w - 32;
 
 		// Active user
 		if (!m_user_name.isEmpty())

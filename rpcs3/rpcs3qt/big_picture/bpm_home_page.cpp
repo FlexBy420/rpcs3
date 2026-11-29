@@ -6,13 +6,11 @@
 #include "bpm_window.h"
 
 #include <QCoreApplication>
-#include <QFontMetricsF>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 
 #include <algorithm>
-#include <cmath>
 
 namespace bpm
 {
@@ -21,9 +19,13 @@ namespace bpm
 		return QCoreApplication::translate("bpm", text);
 	}
 
-	static constexpr qreal hero_art_h = 330.0;
-	static constexpr qreal hero_button_h = 70.0;
-	static constexpr qreal card_w = 440.0;
+	static constexpr qreal cover_shelf_h = 300.0;
+	static constexpr qreal save_card_w = 420.0;
+	static constexpr qreal save_card_h = 236.0;
+	static constexpr qreal shelf_gap = 28.0;
+	static constexpr qreal header_h = 50.0;
+	static constexpr qreal info_h = 86.0;
+	static constexpr usz max_recent = 20;
 
 	// The XMB waits a moment before it shows the background picture of the focused game
 	static constexpr double backdrop_delay = 0.5;
@@ -36,12 +38,11 @@ namespace bpm
 		if (secs < 3600) return tr_bpm("Saved %0 min ago").arg(secs / 60);
 		if (secs < 86400) return tr_bpm("Saved %0 h ago").arg(secs / 3600);
 		if (secs < 86400 * 14) return tr_bpm("Saved %0 days ago").arg(secs / 86400);
-		return tr_bpm("Saved %0").arg(QLocale().toString(time.date(), QLocale::ShortFormat));
+		return tr_bpm("Saved %0").arg(format_date(time.date()));
 	}
 
 	home_page::home_page(window& win)
 		: page(win)
-		, m_grid(win)
 	{
 		on_library_changed();
 	}
@@ -56,65 +57,67 @@ namespace bpm
 		const game_library& lib = m_window.library();
 		const std::vector<game_ptr>& recent = lib.recent();
 
-		m_hero = recent.empty() ? nullptr : recent.front();
-		m_resume = lib.latest_savestate();
-
-		// The whole library below, most recently played first
-		m_grid.set_games(recent);
-
-		rebuild_actions();
-	}
-
-	void home_page::rebuild_actions()
-	{
-		const hero_action previous = m_action < m_actions.size() ? m_actions[m_action] : hero_action::play;
-
-		m_actions.clear();
-
-		if (m_hero)
+		const auto assign = [](shelf& s, std::vector<game_ptr> games)
 		{
-			m_actions.push_back(hero_action::play);
+			const game_ptr previous = s.selected < s.games.size() ? s.games[s.selected] : nullptr;
 
-			if (!m_hero->savestate.empty())
+			s.games = std::move(games);
+			s.selected = 0;
+
+			for (usz i = 0; i < s.games.size(); i++)
 			{
-				m_actions.push_back(hero_action::resume);
+				if (s.games[i] == previous) s.selected = i;
 			}
 
-			m_actions.push_back(hero_action::details);
+			s.focus.assign(s.games.size(), 0.0);
+		};
+
+		// Recently played games, newest first
+		std::vector<game_ptr> played;
+
+		for (const game_ptr& game : recent)
+		{
+			if (played.size() >= max_recent) break;
+			if (game->last_played.isValid()) played.push_back(game);
 		}
 
-		if (m_resume)
+		m_recent_is_fallback = played.empty();
+
+		if (m_recent_is_fallback)
 		{
-			m_actions.push_back(hero_action::quick_resume);
+			played.assign(recent.begin(), recent.begin() + std::min(recent.size(), max_recent));
 		}
 
-		m_action = 0;
-		for (usz i = 0; i < m_actions.size(); i++)
+		assign(m_shelves[shelf_recent], std::move(played));
+
+		// Savestates, newest first
+		std::vector<game_ptr> saves;
+
+		for (const game_ptr& game : recent)
 		{
-			if (m_actions[i] == previous) m_action = i;
+			if (!game->savestate.empty()) saves.push_back(game);
 		}
 
-		m_action_focus.assign(m_actions.size(), 0.0);
+		std::stable_sort(saves.begin(), saves.end(), [](const game_ptr& a, const game_ptr& b) { return a->savestate_time > b->savestate_time; });
+		assign(m_shelves[shelf_saves], std::move(saves));
 
-		if (m_actions.empty())
+		if (m_shelves[m_row].games.empty())
 		{
-			m_in_grid = !m_grid.games().empty();
+			for (usz i = 0; i < shelf_count; i++)
+			{
+				if (!m_shelves[i].games.empty())
+				{
+					m_row = i;
+					break;
+				}
+			}
 		}
 	}
 
 	game_ptr home_page::focused_game() const
 	{
-		if (m_in_grid)
-		{
-			return m_grid.selected_game();
-		}
-
-		if (m_action < m_actions.size() && m_actions[m_action] == hero_action::quick_resume)
-		{
-			return m_resume;
-		}
-
-		return m_hero;
+		const shelf& s = m_shelves[m_row];
+		return s.selected < s.games.size() ? s.games[s.selected] : nullptr;
 	}
 
 	QPixmap home_page::backdrop() const
@@ -134,121 +137,105 @@ namespace bpm
 
 	qreal home_page::backdrop_dim() const
 	{
-		return m_in_grid ? 0.6 : 0.35;
+		return 0.45;
 	}
 
-	void home_page::run_action(hero_action action)
+	QSizeF home_page::tile_size(usz id) const
 	{
-		switch (action)
+		if (id == shelf_saves)
 		{
-		case hero_action::play:
-			m_window.launch_game(m_hero, m_hero_art_rect);
-			break;
-		case hero_action::resume:
-			m_window.launch_game(m_hero, m_hero_art_rect, cfg_mode::custom, m_hero->savestate);
-			break;
-		case hero_action::details:
-			play_ui_sound(ui_sound::accept);
-			m_window.push_page(std::make_unique<details_page>(m_window, m_hero));
-			break;
-		case hero_action::quick_resume:
-			if (m_resume)
-			{
-				m_window.launch_game(m_resume, m_resume_rect, cfg_mode::custom, m_resume->savestate);
-			}
-			break;
+			return { save_card_w, save_card_h };
 		}
+
+		const game_library& lib = m_window.library();
+
+		if (lib.get_art_mode() == art_mode::icons)
+		{
+			return { icon_max_width, icon_max_height };
+		}
+
+		return { cover_shelf_h * lib.art_aspect(), cover_shelf_h };
+	}
+
+	void home_page::select_row(usz row)
+	{
+		if (row == m_row || row >= shelf_count || m_shelves[row].games.empty())
+		{
+			return;
+		}
+
+		m_row = row;
+		play_ui_sound(ui_sound::cursor);
 	}
 
 	void home_page::on_button(button btn, bool is_repeat)
 	{
 		const game_ptr before = focused_game();
-
-		if (m_in_grid)
-		{
-			if (m_grid.on_button(btn))
-			{
-				if (focused_game() != before) m_selection_time = 0.0;
-				return;
-			}
-
-			switch (btn)
-			{
-			case button::up:
-				if (!m_actions.empty())
-				{
-					m_in_grid = false;
-					play_ui_sound(ui_sound::cursor);
-					if (focused_game() != before) m_selection_time = 0.0;
-				}
-				return;
-			case button::confirm:
-				if (const game_ptr game = m_grid.selected_game())
-				{
-					play_ui_sound(ui_sound::accept);
-					m_window.push_page(std::make_unique<details_page>(m_window, game));
-				}
-				return;
-			case button::square:
-				if (const game_ptr game = m_grid.selected_game())
-				{
-					m_window.launch_game(game, m_grid.selected_rect());
-				}
-				return;
-			case button::triangle:
-				if (const game_ptr game = m_grid.selected_game(); game && !is_repeat)
-				{
-					play_ui_sound(ui_sound::accept);
-					m_window.push_page(make_game_options_page(m_window, game));
-				}
-				return;
-			default:
-				return;
-			}
-		}
+		shelf& s = m_shelves[m_row];
 
 		switch (btn)
 		{
 		case button::left:
-			if (m_action > 0)
+			if (s.selected > 0)
 			{
-				m_action--;
+				s.selected--;
 				play_ui_sound(ui_sound::cursor);
 			}
 			break;
 		case button::right:
-			if (m_action + 1 < m_actions.size())
+			if (s.selected + 1 < s.games.size())
 			{
-				m_action++;
+				s.selected++;
 				play_ui_sound(ui_sound::cursor);
 			}
+			break;
+		case button::l1:
+			if (s.selected > 0)
+			{
+				s.selected = s.selected > 5 ? s.selected - 5 : 0;
+				play_ui_sound(ui_sound::cursor);
+			}
+			break;
+		case button::r1:
+			if (s.selected + 1 < s.games.size())
+			{
+				s.selected = std::min(s.selected + 5, s.games.size() - 1);
+				play_ui_sound(ui_sound::cursor);
+			}
+			break;
+		case button::up:
+			if (m_row > 0) select_row(m_row - 1);
 			break;
 		case button::down:
-			if (!m_grid.games().empty())
-			{
-				m_in_grid = true;
-				play_ui_sound(ui_sound::cursor);
-			}
+			select_row(m_row + 1);
 			break;
 		case button::confirm:
-			if (m_action < m_actions.size())
+			if (const game_ptr game = focused_game(); game && !is_repeat)
 			{
-				run_action(m_actions[m_action]);
+				if (m_row == shelf_saves)
+				{
+					m_window.launch_game(game, s.selected_rect, cfg_mode::custom, game->savestate);
+				}
+				else
+				{
+					play_ui_sound(ui_sound::accept);
+					m_window.push_page(std::make_unique<details_page>(m_window, game));
+				}
 			}
-			break;
+			return;
 		case button::square:
-			if (m_hero)
+			if (const game_ptr game = focused_game(); game && !is_repeat)
 			{
-				m_window.launch_game(m_hero, m_hero_art_rect);
+				m_window.launch_game(game, s.selected_rect);
 			}
-			break;
+			return;
 		case button::triangle:
 			if (const game_ptr game = focused_game(); game && !is_repeat)
 			{
 				play_ui_sound(ui_sound::accept);
 				m_window.push_page(make_game_options_page(m_window, game));
 			}
-			break;
+			return;
 		default:
 			break;
 		}
@@ -268,7 +255,7 @@ namespace bpm
 		{
 			result.push_back({ button::triangle, tr_bpm("Options") });
 			result.push_back({ button::square, tr_bpm("Play") });
-			result.push_back({ button::confirm, m_in_grid ? tr_bpm("Details") : tr_bpm("Select") });
+			result.push_back({ button::confirm, m_row == shelf_saves ? tr_bpm("Resume") : tr_bpm("Details") });
 		}
 
 		return result;
@@ -278,244 +265,190 @@ namespace bpm
 	{
 		m_enter_anim = approach(m_enter_anim, 1.0, dt, 8.0);
 		m_selection_time += dt;
-		m_grid.update(dt);
 		m_scroll = approach(m_scroll, m_scroll_target, dt, 12.0);
 
-		for (usz i = 0; i < m_action_focus.size(); i++)
+		for (usz id = 0; id < shelf_count; id++)
 		{
-			m_action_focus[i] = approach(m_action_focus[i], !m_in_grid && i == m_action ? 1.0 : 0.0, dt, 18.0);
+			shelf& s = m_shelves[id];
+			s.scroll = approach(s.scroll, s.scroll_target, dt, 12.0);
+
+			for (usz i = 0; i < s.focus.size(); i++)
+			{
+				s.focus[i] = approach(s.focus[i], id == m_row && i == s.selected ? 1.0 : 0.0, dt, 18.0);
+			}
 		}
+	}
+
+	void home_page::paint_header(QPainter& p, qreal y, const QString& text)
+	{
+		p.setFont(make_font(20, QFont::Bold, 2.0));
+		draw_text_shadowed(p, QRectF(metrics::margin, y, 1200, 36), Qt::AlignLeft | Qt::AlignVCenter, text.toUpper(), QColor(220, 226, 234));
 	}
 
 	void home_page::paint(QPainter& p, const QSizeF& size)
 	{
-		if (!m_hero && m_grid.games().empty())
+		if (m_shelves[shelf_recent].games.empty() && m_shelves[shelf_saves].games.empty())
 		{
 			paint_empty(p, size);
 			return;
 		}
 
-		const qreal hero_top = main_page::content_top + 20.0;
-		const qreal grid_header_y = hero_top + hero_height() + 28 + hero_button_h + 46;
-		const qreal grid_top = grid_header_y + 50;
+		const qreal width = size.width() - 2 * metrics::margin;
+		const qreal view_top = main_page::content_top;
 		const qreal view_bottom = size.height() - metrics::bottom_bar_height - 16;
 
-		m_grid.layout(size.width() - 2 * metrics::margin, m_window.library().get_art_mode() == art_mode::icons ? 270.0 : 190.0);
+		const qreal recent_header_y = view_top + 16;
+		const qreal recent_top = recent_header_y + header_h;
+		const qreal info_y = recent_top + tile_size(shelf_recent).height() + 18;
+		const qreal saves_header_y = info_y + info_h + 20;
+		const qreal saves_top = saves_header_y + header_h;
+		const qreal content_bottom = saves_top + save_card_h + 24;
 
-		// Scroll the hero away while browsing the library
-		if (m_in_grid)
+		// Keep the focused shelf on screen
+		m_scroll_target = m_row == shelf_saves ? std::max(0.0, content_bottom - view_bottom) : 0.0;
+
+		const qreal t = ease_out_cubic(m_enter_anim);
+
+		p.save();
+		p.setRenderHint(QPainter::Antialiasing, true);
+		p.setOpacity(p.opacity() * t);
+		p.setClipRect(QRectF(0, view_top - 10, size.width(), view_bottom - view_top + 26));
+		p.translate(0, (1.0 - t) * 30.0 - m_scroll);
+
+		const shelf& recent = m_shelves[shelf_recent];
+		const shelf& saves = m_shelves[shelf_saves];
+
+		// Recently played
+		paint_header(p, recent_header_y, m_recent_is_fallback ? tr_bpm("Games") : tr_bpm("Recently played"));
+		paint_shelf(p, shelf_recent, recent_top, width);
+
+		// Info of the selected game
+		if (recent.selected < recent.games.size())
 		{
-			const qreal row_y = grid_top + m_grid.selected_row_y();
-			qreal target = m_scroll_target;
-			const qreal min_visible = main_page::content_top + 70.0;
-			if (row_y - target < min_visible) target = row_y - min_visible;
-			if (row_y + m_grid.pitch() - target > view_bottom) target = row_y + m_grid.pitch() - view_bottom;
-			m_scroll_target = std::max(0.0, target);
+			const game_ptr& game = recent.games[recent.selected];
+			const QFont title_font = make_font(30, QFont::Bold);
+			p.setFont(title_font);
+			draw_text_shadowed(p, QRectF(metrics::margin, info_y, width, 42), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, title_font, game->title, width), m_row == shelf_recent ? colors::text : QColor(205, 212, 222));
+
+			QStringList stats;
+			if (const QString playtime = game_library::format_playtime(game->playtime_ms); !playtime.isEmpty()) stats << playtime;
+			stats << game_library::format_last_played(game->last_played);
+			stats << game->serial;
+
+			const QFont stats_font = make_font(21, QFont::DemiBold);
+			p.setFont(stats_font);
+			draw_text_shadowed(p, QRectF(metrics::margin, info_y + 44, width, 32), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, stats_font, stats.join(QStringLiteral("  |  ")), width), QColor(205, 212, 222));
+		}
+
+		// Savestates
+		paint_header(p, saves_header_y, saves.games.empty() ? tr_bpm("Savestates") : tr_bpm("Savestates") + QStringLiteral("  |  ") + QString::number(saves.games.size()));
+
+		if (saves.games.empty())
+		{
+			p.setFont(make_font(22));
+			draw_text_shadowed(p, QRectF(metrics::margin, saves_top, width, 40), Qt::AlignLeft | Qt::AlignVCenter,
+				tr_bpm("No savestates yet. Use \"Save State\" in the home menu while playing to continue later from here."), colors::text_dim);
 		}
 		else
 		{
-			m_scroll_target = 0.0;
-		}
-
-		p.save();
-		p.setRenderHint(QPainter::Antialiasing, true);
-		p.setClipRect(QRectF(0, main_page::content_top - 10, size.width(), view_bottom - main_page::content_top + 26));
-		p.translate(0, -m_scroll);
-
-		paint_hero(p, size, hero_top);
-
-		// Library
-		p.setFont(make_font(20, QFont::Bold, 2.0));
-		draw_text_shadowed(p, QRectF(metrics::margin, grid_header_y, 800, 36), Qt::AlignLeft | Qt::AlignVCenter,
-			(tr_bpm("Library") + QStringLiteral("  |  ") + tr_bpm("%0 games").arg(m_grid.games().size())).toUpper(), QColor(220, 226, 234));
-
-		m_grid.paint(p, QPointF(metrics::margin, grid_top), main_page::content_top + m_scroll, view_bottom + m_scroll, m_in_grid);
-
-		p.restore();
-	}
-
-	qreal home_page::hero_height() const
-	{
-		return m_window.library().get_art_mode() == art_mode::icons ? icon_max_height : hero_art_h;
-	}
-
-	void home_page::paint_hero(QPainter& p, const QSizeF& size, qreal top)
-	{
-		if (!m_hero)
-		{
-			return;
-		}
-
-		game_library& lib = m_window.library();
-		const qreal t = ease_out_cubic(m_enter_anim);
-		const qreal slide = (1.0 - t) * 30.0;
-
-		const qreal art_h = hero_height();
-		const qreal art_w = art_h * lib.art_aspect();
-		m_hero_art_rect = QRectF(metrics::margin, top + slide, art_w, art_h);
-		m_window.draw_game_art(p, m_hero_art_rect, m_hero, 0.0, !m_in_grid && focused_game() == m_hero);
-
-		const bool has_card = !!m_resume;
-		const qreal card_left = size.width() - metrics::margin - card_w;
-		const qreal info_x = m_hero_art_rect.right() + 44;
-		const qreal info_w = (has_card ? card_left - 40 : size.width() - metrics::margin) - info_x;
-		qreal y = top + slide;
-
-		p.save();
-		p.setOpacity(p.opacity() * t);
-
-		p.setFont(make_font(18, QFont::Bold, 2.0));
-		draw_text_shadowed(p, QRectF(info_x, y, info_w, 30), Qt::AlignLeft | Qt::AlignVCenter, m_hero->last_played.isValid() ? tr_bpm("Continue playing").toUpper() : tr_bpm("Featured").toUpper(), colors::accent.lighter(140));
-		y += 40;
-
-		// Only show the name if there is no artwork that already shows it
-		const bool has_art = !lib.icon(m_hero).isNull();
-		if (!has_art)
-		{
-			const QFont title_font = make_font(48, QFont::Bold);
-			const qreal title_h = std::min(130.0, text_height(p, title_font, m_hero->title, info_w));
-			p.setFont(title_font);
-			p.save();
-			p.setClipRect(QRectF(info_x - 10, y - 10, info_w + 20, title_h + 20), Qt::IntersectClip);
-			draw_text_shadowed(p, QRectF(info_x, y, info_w, title_h + 10), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_hero->title, colors::text);
-			p.restore();
-			y += title_h + 16;
-		}
-
-		QStringList stats;
-		if (const QString playtime = game_library::format_playtime(m_hero->playtime_ms); !playtime.isEmpty()) stats << playtime;
-		stats << game_library::format_last_played(m_hero->last_played);
-
-		const QFont stats_font = make_font(24, QFont::DemiBold);
-		p.setFont(stats_font);
-		draw_text_shadowed(p, QRectF(info_x, y, info_w, 34), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, stats_font, stats.join(QStringLiteral("  |  ")), info_w), colors::text);
-		y += 44;
-
-		p.setFont(make_font(20));
-		draw_text_shadowed(p, QRectF(info_x, y, info_w, 30), Qt::AlignLeft | Qt::AlignVCenter, m_hero->serial + QStringLiteral("  |  ") + m_hero->info->localized_category, QColor(205, 212, 222));
-		y += 36;
-
-		if (!m_hero->savestate.empty())
-		{
-			draw_text_shadowed(p, QRectF(info_x, y, info_w, 30), Qt::AlignLeft | Qt::AlignVCenter, format_saved(m_hero->savestate_time), QColor(205, 212, 222));
+			paint_shelf(p, shelf_saves, saves_top, width);
 		}
 
 		p.restore();
+	}
 
-		// Buttons below the artwork
-		const QFont button_font = make_font(24, QFont::Bold, 1.2);
-		p.setFont(button_font);
-		qreal bx = metrics::margin;
-		const qreal by = m_hero_art_rect.bottom() + 28;
+	void home_page::paint_shelf(QPainter& p, usz id, qreal top, qreal width)
+	{
+		shelf& s = m_shelves[id];
+		const QSizeF tile = tile_size(id);
+		const qreal pitch = tile.width() + shelf_gap;
 
-		for (usz i = 0; i < m_actions.size(); i++)
+		// Scroll so the selected tile stays visible, with a peek at the next one
+		const qreal sel_x = s.selected * pitch;
+		qreal target = s.scroll_target;
+		const qreal peek = std::min(pitch * 0.5, std::max(0.0, width - tile.width()) / 2);
+		if (sel_x - target < (s.selected ? peek : 0.0)) target = sel_x - (s.selected ? peek : 0.0);
+		if (sel_x + tile.width() - target > width - (s.selected + 1 < s.games.size() ? peek : 0.0)) target = sel_x + tile.width() - width + (s.selected + 1 < s.games.size() ? peek : 0.0);
+		s.scroll_target = std::clamp(target, 0.0, std::max(0.0, s.games.size() * pitch - shelf_gap - width));
+
+		for (usz i = 0; i < s.games.size(); i++)
 		{
-			QString text;
-			button_style style = button_style::normal;
+			const qreal x = metrics::margin + i * pitch - s.scroll;
 
-			switch (m_actions[i])
+			if (x + tile.width() < -40 || x > metrics::margin + width + 200)
 			{
-			case hero_action::play: text = tr_bpm("Play"); style = button_style::primary; break;
-			case hero_action::resume: text = tr_bpm("Resume"); break;
-			case hero_action::details: text = tr_bpm("Details"); break;
-			case hero_action::quick_resume: continue; // Painted as a card
+				continue;
 			}
 
-			text = text.toUpper();
-			const bool is_play = m_actions[i] == hero_action::play;
-			const qreal bw = text_width(p, button_font, text) + (is_play ? 110 : 64);
-			const QRectF rect(bx, by, bw, hero_button_h);
-			const QColor fg = draw_button_plate(p, rect, m_action_focus.size() > i ? m_action_focus[i] : 0.0, style);
+			const qreal focus = i < s.focus.size() ? s.focus[i] : 0.0;
+			const qreal grow = 12.0 * focus;
+			const QRectF rect(x - grow / 2, top - grow / 2, tile.width() + grow, tile.height() + grow);
+			const bool is_selected = id == m_row && i == s.selected;
 
-			qreal text_x = rect.left() + 32;
-
-			if (is_play)
+			if (id == shelf_saves)
 			{
-				p.setPen(Qt::NoPen);
-				p.setBrush(fg);
-				const qreal cy = rect.center().y();
-				p.drawPolygon(QPolygonF({ QPointF(text_x, cy - 13), QPointF(text_x + 22, cy), QPointF(text_x, cy + 13) }));
-				text_x += 46;
+				paint_save_card(p, rect, s.games[i], focus);
+			}
+			else
+			{
+				m_window.draw_game_art(p, rect, s.games[i], focus, is_selected);
 			}
 
-			p.setPen(fg);
-			p.setFont(button_font);
-			p.drawText(QRectF(text_x, rect.top(), rect.right() - text_x - 20, rect.height()), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, text);
-			bx += bw + 18;
-		}
-
-		// Quick resume card
-		if (has_card)
-		{
-			qreal focus = 0.0;
-			for (usz i = 0; i < m_actions.size(); i++)
+			if (i == s.selected)
 			{
-				if (m_actions[i] == hero_action::quick_resume && i < m_action_focus.size()) focus = m_action_focus[i];
+				s.selected_rect = rect.translated(0, -m_scroll);
 			}
-
-			m_resume_rect = QRectF(card_left, top + slide, card_w, hero_height() + 28 + hero_button_h);
-			paint_quick_resume(p, m_resume_rect, focus);
 		}
 	}
 
-	void home_page::paint_quick_resume(QPainter& p, const QRectF& rect, qreal focus)
+	void home_page::paint_save_card(QPainter& p, const QRectF& rect, const game_ptr& game, qreal focus)
 	{
 		game_library& lib = m_window.library();
 
 		p.save();
 		p.setRenderHint(QPainter::Antialiasing, true);
 
-		// Lift and frame like the buttons
 		draw_button_plate(p, rect, 0.0, button_style::normal, 14.0);
 
 		QPainterPath clip;
 		clip.addRoundedRect(rect, 14, 14);
-		p.setClipPath(clip);
+		p.setClipPath(clip, Qt::IntersectClip);
 
-		if (const QPixmap bg = lib.background(m_resume); !bg.isNull())
+		if (const QPixmap bg = lib.background(game); !bg.isNull())
 		{
+			p.save();
 			p.setOpacity(p.opacity() * 0.85);
 			draw_pixmap_cover(p, rect, bg);
-			p.setOpacity(1.0);
+			p.restore();
 		}
 
 		QLinearGradient shade(rect.topLeft(), rect.bottomLeft());
-		shade.setColorAt(0.0, QColor(0, 0, 0, 120));
-		shade.setColorAt(0.45, QColor(0, 0, 0, 40));
-		shade.setColorAt(1.0, QColor(0, 0, 0, 220));
+		shade.setColorAt(0.0, QColor(0, 0, 0, 90));
+		shade.setColorAt(0.4, QColor(0, 0, 0, 40));
+		shade.setColorAt(1.0, QColor(0, 0, 0, 225));
 		p.fillRect(rect, shade);
 
-		p.setClipping(false);
-
-		p.setFont(make_font(18, QFont::Bold, 2.0));
-		draw_text_shadowed(p, QRectF(rect.left() + 24, rect.top() + 18, rect.width() - 48, 28), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Quick Resume").toUpper(), colors::text);
+		if (const QPixmap icon = lib.icon(game); !icon.isNull())
+		{
+			draw_pixmap_cover(p, QRectF(rect.left() + 20, rect.top() + 20, 160, 88), icon);
+		}
 
 		// Small "rewind" mark
 		{
-			const QPointF c(rect.right() - 40, rect.top() + 32);
+			const QPointF c(rect.right() - 38, rect.top() + 34);
 			p.setPen(Qt::NoPen);
 			p.setBrush(colors::text);
 			p.drawPolygon(QPolygonF({ QPointF(c.x() + 2, c.y() - 10), QPointF(c.x() - 10, c.y()), QPointF(c.x() + 2, c.y() + 10) }));
 			p.drawPolygon(QPolygonF({ QPointF(c.x() + 14, c.y() - 10), QPointF(c.x() + 2, c.y()), QPointF(c.x() + 14, c.y() + 10) }));
 		}
 
-		const QPixmap icon = lib.icon(m_resume);
-		qreal text_y = rect.bottom() - 60;
+		const qreal text_w = rect.width() - 40;
+		const QFont title_font = make_font(24, QFont::Bold);
+		p.setFont(title_font);
+		draw_text_shadowed(p, QRectF(rect.left() + 20, rect.bottom() - 84, text_w, 36), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, title_font, game->title, text_w), colors::text);
 
-		if (!icon.isNull())
-		{
-			const QRectF icon_rect(rect.left() + 24, rect.bottom() - 70 - 120, 218, 120);
-			draw_pixmap_cover(p, icon_rect, icon);
-		}
-		else
-		{
-			p.setFont(make_font(28, QFont::Bold));
-			draw_text_shadowed(p, QRectF(rect.left() + 24, rect.bottom() - 110, rect.width() - 48, 40), Qt::AlignLeft | Qt::AlignVCenter,
-				elide_text(p, p.font(), m_resume->title, rect.width() - 48), colors::text);
-		}
-
-		p.setFont(make_font(21, QFont::DemiBold));
-		draw_text_shadowed(p, QRectF(rect.left() + 24, text_y, rect.width() - 48, 40), Qt::AlignLeft | Qt::AlignVCenter, format_saved(m_resume->savestate_time), colors::text);
+		p.setFont(make_font(20, QFont::DemiBold));
+		draw_text_shadowed(p, QRectF(rect.left() + 20, rect.bottom() - 48, text_w, 32), Qt::AlignLeft | Qt::AlignVCenter, format_saved(game->savestate_time), QColor(215, 220, 230));
 
 		p.restore();
 

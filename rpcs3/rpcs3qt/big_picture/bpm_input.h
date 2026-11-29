@@ -38,6 +38,7 @@ namespace bpm
 		static constexpr usz button_count = static_cast<usz>(button::quick_menu) + 1;
 
 		bool init();
+		bool rebind();
 		void run();
 		void run_with_emu_pads();
 		void process(const Pad* pad);

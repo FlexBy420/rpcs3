@@ -721,7 +721,7 @@ namespace bpm
 				item.value = [settings]()
 				{
 					const s64 offset = std::strtoll(settings->GetSetting(emu_settings_type::ConsoleTimeOffset).c_str(), nullptr, 10);
-					return QLocale().toString(QDateTime::currentDateTime().addSecs(offset), QLocale::ShortFormat);
+					return format_date_time(QDateTime::currentDateTime().addSecs(offset));
 				};
 				item.change = [settings](int dir)
 				{
@@ -864,6 +864,57 @@ namespace bpm
 				{
 					const int value = std::clamp(settings->GetValue(settings::ui_scale).toInt() + dir * 10, settings::ui_scale_min, settings::ui_scale_max);
 					settings->SetValue(settings::ui_scale, value);
+					win.apply_settings();
+				};
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Date format");
+				item.description = tr_bpm("How dates are shown, e.g. for trophies and savestates.");
+				item.value = [settings]()
+				{
+					const QDate sample(2025, 12, 31);
+
+					switch (static_cast<date_format>(settings->GetValue(settings::date_format).toInt()))
+					{
+					case date_format::dmy: return tr_bpm("DD/MM/YYYY");
+					case date_format::ymd: return tr_bpm("YYYY/MM/DD");
+					case date_format::mdy: return tr_bpm("MM/DD/YYYY");
+					case date_format::system:
+					case date_format::count: break;
+					}
+
+					return tr_bpm("System (%0)").arg(QLocale::system().toString(sample, QLocale::ShortFormat));
+				};
+				item.change = [&win, settings](int dir)
+				{
+					settings->SetValue(settings::date_format, wrap(settings->GetValue(settings::date_format).toInt() + dir, static_cast<int>(date_format::count)));
+					win.apply_settings();
+				};
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Time format");
+				item.description = tr_bpm("How times are shown, e.g. the clock at the top and the times of trophies and savestates.");
+				item.value = [settings]()
+				{
+					switch (static_cast<time_format>(settings->GetValue(settings::time_format).toInt()))
+					{
+					case time_format::h24: return tr_bpm("24-hour (23:59)");
+					case time_format::h12: return tr_bpm("12-hour (11:59 PM)");
+					case time_format::system:
+					case time_format::count: break;
+					}
+
+					return tr_bpm("System (%0)").arg(QLocale::system().toString(QTime(23, 59), QLocale::ShortFormat));
+				};
+				item.change = [&win, settings](int dir)
+				{
+					settings->SetValue(settings::time_format, wrap(settings->GetValue(settings::time_format).toInt() + dir, static_cast<int>(time_format::count)));
 					win.apply_settings();
 				};
 				items.push_back(std::move(item));
@@ -1277,7 +1328,7 @@ namespace bpm
 			{
 				list_item item;
 				item.label = tr_bpm("Boot with last savestate");
-				item.description = tr_bpm("Saved %0").arg(QLocale().toString(game->savestate_time, QLocale::LongFormat));
+				item.description = tr_bpm("Saved %0").arg(format_date_time(game->savestate_time));
 				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::custom, game->savestate); };
 				items.push_back(std::move(item));
 			}

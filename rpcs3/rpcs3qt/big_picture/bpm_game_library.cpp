@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "bpm_game_library.h"
+#include "bpm_theme.h"
 
 #include "rpcs3qt/game_list_frame.h"
 #include "rpcs3qt/gui_settings.h"
@@ -518,6 +519,18 @@ namespace bpm
 		}));
 	}
 
+	std::string game_library::savestate_preview_path(const std::string& savestate_path)
+	{
+		constexpr std::string_view ext = ".SAVESTAT";
+
+		if (const usz pos = savestate_path.rfind(ext); pos != umax)
+		{
+			return savestate_path.substr(0, pos + ext.size()) + ".jpg";
+		}
+
+		return savestate_path + ".jpg";
+	}
+
 	game_ptr game_library::latest_savestate() const
 	{
 		game_ptr best;
@@ -853,6 +866,6 @@ namespace bpm
 		if (days == 1) return QCoreApplication::translate("bpm", "Last played yesterday");
 		if (days < 14) return QCoreApplication::translate("bpm", "Last played %1 days ago").arg(days);
 
-		return QCoreApplication::translate("bpm", "Last played %1").arg(QLocale().toString(last_played.date(), QLocale::ShortFormat));
+		return QCoreApplication::translate("bpm", "Last played %1").arg(format_date(last_played.date()));
 	}
 }

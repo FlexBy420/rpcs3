@@ -1,15 +1,15 @@
 #pragma once
 
 #include "bpm_page.h"
-#include "bpm_game_grid.h"
 
 #include <QRectF>
 
-#include <functional>
+#include <array>
 #include <vector>
 
 namespace bpm
 {
+	// Recent tab: a shelf of recently played games and a shelf of savestates below it
 	class home_page : public page
 	{
 	public:
@@ -26,36 +26,37 @@ namespace bpm
 		void on_library_changed() override;
 
 	private:
-		qreal hero_height() const;
-
-		enum class hero_action
+		enum shelf_id : usz
 		{
-			play,
-			resume,
-			details,
-			quick_resume, // The card with the newest savestate
+			shelf_recent,
+			shelf_saves,
+			shelf_count
 		};
 
-		void rebuild_actions();
-		void paint_hero(QPainter& p, const QSizeF& size, qreal top);
-		void paint_quick_resume(QPainter& p, const QRectF& rect, qreal focus);
+		struct shelf
+		{
+			std::vector<game_ptr> games;
+			std::vector<qreal> focus;
+			usz selected = 0;
+			qreal scroll = 0.0;
+			qreal scroll_target = 0.0;
+			QRectF selected_rect; // In screen coordinates
+		};
+
+		QSizeF tile_size(usz id) const;
+		void select_row(usz row);
+		void paint_shelf(QPainter& p, usz id, qreal top, qreal width);
+		void paint_save_card(QPainter& p, const QRectF& rect, const game_ptr& game, qreal focus);
+		void paint_header(QPainter& p, qreal y, const QString& text);
 		void paint_empty(QPainter& p, const QSizeF& size);
-		void run_action(hero_action action);
 
-		game_ptr m_hero;
-		game_ptr m_resume; // Game with the newest savestate
-		std::vector<hero_action> m_actions;
-		usz m_action = 0;
-
-		game_grid m_grid;
-		bool m_in_grid = false;
+		std::array<shelf, shelf_count> m_shelves;
+		usz m_row = shelf_recent;
+		bool m_recent_is_fallback = false; // Nothing was played yet, the shelf shows the library
 
 		qreal m_scroll = 0.0;
 		qreal m_scroll_target = 0.0;
 		qreal m_enter_anim = 0.0;
 		double m_selection_time = 0.0;
-		std::vector<qreal> m_action_focus;
-		QRectF m_hero_art_rect;
-		QRectF m_resume_rect;
 	};
 }

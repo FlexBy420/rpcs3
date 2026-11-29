@@ -276,6 +276,8 @@ namespace bpm
 				return;
 			}
 
+			m_window.save_savestate_preview();
+
 			m_window.relaunch_game([]()
 			{
 				// Save, then continue from the new savestate
@@ -478,6 +480,12 @@ namespace bpm
 				show_column(left_column);
 			}
 			break;
+		case button::l1:
+			show_column(left_column);
+			break;
+		case button::r1:
+			show_column(right_column);
+			break;
 		case button::quick_menu:
 			if (m_column == right_column)
 			{
@@ -527,6 +535,15 @@ namespace bpm
 			result.push_back({ button::left, tr_bpm("Change") });
 		}
 
+		if (m_column == left_column && !m_right.empty())
+		{
+			result.push_back({ button::r1, tr_bpm("Quick Menu") });
+		}
+		else if (m_column == right_column && !m_left.empty())
+		{
+			result.push_back({ button::l1, tr_bpm("Home Menu") });
+		}
+
 		result.push_back({ button::confirm, tr_bpm("Select") });
 		result.push_back({ button::cancel, tr_bpm("Resume") });
 		return result;
@@ -544,7 +561,10 @@ namespace bpm
 		const bool active_column = col == m_column;
 
 		p.save();
-		p.setClipRect(area.adjusted(-8, 0, 8, 0));
+
+		// Leave room for the focus frame of the first entry, unless the list is scrolled
+		const qreal top_room = col == right_column && m_right_scroll > 0.5 ? 0.0 : 14.0;
+		p.setClipRect(area.adjusted(-8, -top_room, 8, 0));
 		p.setOpacity(p.opacity() * opacity);
 
 		const QFont entry_font = make_font(24, QFont::DemiBold);

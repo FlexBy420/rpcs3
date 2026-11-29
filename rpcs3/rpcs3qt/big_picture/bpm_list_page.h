@@ -105,5 +105,6 @@ namespace bpm
 		usz m_section = 0;
 		bool m_sidebar_focus = true;
 		qreal m_section_highlight_y = -1.0;
+		qreal m_sidebar_scroll = 0.0;
 	};
 }

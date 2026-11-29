@@ -101,6 +101,12 @@ namespace bpm
 		static QString format_last_played(const QDateTime& last_played);
 		static std::string user_cover_dir();
 
+		// Picture of the game shown for a savestate (made by Big Picture Mode when the state is saved)
+		static std::string savestate_preview_path(const std::string& savestate_path);
+
+		// Looks for the newest savestate of every game again
+		void scan_savestates();
+
 		QStringList collections() const;
 		std::vector<game_ptr> collection_games(const QString& name) const;
 
@@ -116,7 +122,6 @@ namespace bpm
 
 	private:
 		void sort();
-		void scan_savestates();
 		const QPixmap& cover_3d(const game_ptr& game);
 		void load_cover(const game_ptr& game, cover_side side);
 

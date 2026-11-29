@@ -40,5 +40,8 @@ namespace bpm
 		inline const gui_save ui_scale       = gui_save(section, "uiScale",        100);
 		inline constexpr int ui_scale_min = 50;
 		inline constexpr int ui_scale_max = 200;
+
+		inline const gui_save date_format    = gui_save(section, "dateFormat",     1);
+		inline const gui_save time_format    = gui_save(section, "timeFormat",     0);
 	}
 }

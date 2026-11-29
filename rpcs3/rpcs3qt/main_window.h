@@ -217,6 +217,7 @@ private:
 	std::shared_ptr<persistent_settings> m_persistent_settings;
 
 	update_manager m_updater;
+	bool m_fullscreen_before_big_picture = false;
 	bool m_update_available = false; // Shown in Big Picture Mode as well
 
 	shortcut_handler* m_shortcut_handler = nullptr;

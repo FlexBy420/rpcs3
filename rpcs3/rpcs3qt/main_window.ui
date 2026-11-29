@@ -543,7 +543,7 @@
    </attribute>
    <addaction name="toolbar_open"/>
    <addaction name="toolbar_refresh"/>
-   <addaction name="toolbar_fullscreen"/>
+   <addaction name="toolbar_big_picture"/>
    <addaction name="toolbar_stop"/>
    <addaction name="toolbar_start"/>
    <addaction name="toolbar_config"/>
@@ -1170,6 +1170,18 @@
    </property>
    <property name="toolTip">
     <string>Toggle fullscreen</string>
+   </property>
+  </action>
+  <action name="toolbar_big_picture">
+   <property name="icon">
+    <iconset resource="../resources.qrc">
+     <normaloff>:/Icons/big_picture.png</normaloff>:/Icons/big_picture.png</iconset>
+   </property>
+   <property name="text">
+    <string>BPM</string>
+   </property>
+   <property name="toolTip">
+    <string>Open Big Picture Mode</string>
    </property>
   </action>
   <action name="toolbar_list">

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QDateTime>
 #include <QImage>
 #include <QFont>
 #include <QPainter>
@@ -131,6 +132,29 @@ namespace bpm
 	qreal text_width(const QPainter& p, const QFont& f, const QString& text);
 	qreal text_height(const QPainter& p, const QFont& f, const QString& text, qreal width);
 	QString elide_text(const QPainter& p, const QFont& f, const QString& text, qreal width, Qt::TextElideMode mode = Qt::ElideRight);
+
+	enum class date_format
+	{
+		system = 0, // Short format of the system language
+		dmy = 1,    // 31/12/2025
+		ymd = 2,    // 2025/12/31
+		mdy = 3,    // 12/31/2025
+		count
+	};
+
+	enum class time_format
+	{
+		h24 = 0, // 23:59
+		h12 = 1, // 11:59 PM
+		system = 2,
+		count
+	};
+
+	// Dates and times everywhere in Big Picture Mode use the format chosen in the settings
+	void set_date_time_format(date_format date, time_format time);
+	QString format_date(const QDate& date);
+	QString format_time(const QTime& time);
+	QString format_date_time(const QDateTime& date_time);
 
 	qreal ease_out_cubic(qreal t);
 	qreal ease_in_out_cubic(qreal t);

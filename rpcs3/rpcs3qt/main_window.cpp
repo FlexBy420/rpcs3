@@ -96,6 +96,7 @@
 
 #include <QEventLoop>
 #include <QTimer>
+#include <QWindow>
 
 #ifdef _WIN32
 #include "raw_mouse_settings_dialog.h"
@@ -1937,6 +1938,7 @@ void main_window::RepaintToolBarIcons()
 	ui->toolbar_list    ->setIcon(icon(":/Icons/list.png"));
 	ui->toolbar_refresh ->setIcon(icon(":/Icons/refresh.png"));
 	ui->toolbar_rpcn	->setIcon(icon(":/Icons/rpcn.png"));
+	ui->toolbar_big_picture->setIcon(icon(":/Icons/big_picture.png"));
 	ui->toolbar_stop    ->setIcon(icon(":/Icons/stop.png"));
 
 	ui->sysStopAct->setIcon(icon(":/Icons/stop.png"));
@@ -2087,6 +2089,7 @@ void main_window::OnEmuStop()
 	ui->confCamerasAct->setEnabled(true);
 	ui->actionPS_Move_Tracker->setEnabled(true);
 	ui->bigPictureModeAct->setEnabled(true);
+	ui->toolbar_big_picture->setEnabled(true);
 
 	// Refresh game list in order to update time played
 	if (m_game_list_frame && m_is_list_mode)
@@ -2157,10 +2160,46 @@ void main_window::OpenBigPicture(bool play_intro)
 	m_game_list_frame->SetShowProgressDialog(false);
 
 	// Big Picture Mode is a separate interface. The regular window stays hidden until we leave it.
-	hide();
-	InitFirstShow();
+	const auto hide_and_open = [this, play_intro]()
+	{
+		hide();
+		InitFirstShow();
 
-	m_big_picture->open(play_intro);
+		if (m_big_picture)
+		{
+			m_big_picture->open(play_intro);
+		}
+	};
+
+	m_fullscreen_before_big_picture = isFullScreen();
+
+	if (m_fullscreen_before_big_picture)
+	{
+		ui->toolbar_fullscreen->setIcon(m_icon_fullscreen_on);
+
+#ifdef __APPLE__
+		if (QWindow* handle = windowHandle())
+		{
+			auto connection = std::make_shared<QMetaObject::Connection>();
+			*connection = connect(handle, &QWindow::windowStateChanged, this, [connection, hide_and_open](Qt::WindowState state)
+			{
+				if (state == Qt::WindowFullScreen)
+				{
+					return;
+				}
+
+				QObject::disconnect(*connection);
+				hide_and_open();
+			});
+
+			showNormal();
+			return;
+		}
+#endif
+		showNormal();
+	}
+
+	hide_and_open();
 }
 
 QScreen* main_window::GetBigPictureScreen() const
@@ -2215,7 +2254,16 @@ void main_window::CloseBigPicture()
 
 	update_gui_pad_thread();
 
-	show();
+	if (std::exchange(m_fullscreen_before_big_picture, false))
+	{
+		showFullScreen();
+		ui->toolbar_fullscreen->setIcon(m_icon_fullscreen_off);
+	}
+	else
+	{
+		show();
+	}
+
 	raise();
 	activateWindow();
 }
@@ -2239,6 +2287,7 @@ void main_window::OnEmuReady()
 	ui->confCamerasAct->setEnabled(false);
 	ui->actionPS_Move_Tracker->setEnabled(false);
 	ui->bigPictureModeAct->setEnabled(false);
+	ui->toolbar_big_picture->setEnabled(false);
 
 	ui->batchRemoveShaderCachesAct->setEnabled(false);
 	ui->batchRemovePPUCachesAct->setEnabled(false);
@@ -3798,6 +3847,8 @@ void main_window::CreateConnects()
 		Emu.GracefulShutdown(false);
 	});
 	connect(ui->toolbar_start, &QAction::triggered, this, &main_window::OnPlayOrPause);
+
+	connect(ui->toolbar_big_picture, &QAction::triggered, ui->bigPictureModeAct, &QAction::trigger);
 
 	connect(ui->toolbar_fullscreen, &QAction::triggered, this, [this]
 	{

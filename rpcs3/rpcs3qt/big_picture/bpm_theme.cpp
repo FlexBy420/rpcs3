@@ -854,4 +854,45 @@ namespace bpm
 		const qreal result = value + (target - value) * factor;
 		return std::abs(target - result) < 0.01 ? target : result;
 	}
+
+	static date_format s_date_format = date_format::dmy;
+	static time_format s_time_format = time_format::h24;
+
+	void set_date_time_format(date_format date, time_format time)
+	{
+		s_date_format = date;
+		s_time_format = time;
+	}
+
+	QString format_date(const QDate& date)
+	{
+		switch (s_date_format)
+		{
+		case date_format::dmy: return date.toString(QStringLiteral("dd/MM/yyyy"));
+		case date_format::ymd: return date.toString(QStringLiteral("yyyy/MM/dd"));
+		case date_format::mdy: return date.toString(QStringLiteral("MM/dd/yyyy"));
+		case date_format::system:
+		case date_format::count: break;
+		}
+
+		return QLocale::system().toString(date, QLocale::ShortFormat);
+	}
+
+	QString format_time(const QTime& time)
+	{
+		switch (s_time_format)
+		{
+		case time_format::h24: return time.toString(QStringLiteral("HH:mm"));
+		case time_format::h12: return QLocale(QLocale::English).toString(time, QStringLiteral("h:mm AP"));
+		case time_format::system:
+		case time_format::count: break;
+		}
+
+		return QLocale::system().toString(time, QLocale::ShortFormat);
+	}
+
+	QString format_date_time(const QDateTime& date_time)
+	{
+		return format_date(date_time.date()) + QStringLiteral(" ") + format_time(date_time.time());
+	}
 }

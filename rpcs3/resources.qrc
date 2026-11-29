@@ -20,5 +20,6 @@
         <file>Icons/Skateboard.svg</file>
         <file>Icons/rpcn.png</file>
         <file>Icons/bpm_logo.png</file>
+        <file>Icons/big_picture.png</file>
     </qresource>
 </RCC>

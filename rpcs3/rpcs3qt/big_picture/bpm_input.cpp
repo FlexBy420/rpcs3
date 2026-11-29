@@ -160,6 +160,8 @@ namespace bpm
 			return;
 		}
 
+		auto last_bind = std::chrono::steady_clock::now();
+
 		while (thread_ctrl::state() != thread_state::aborting)
 		{
 			m_handler->process();
@@ -171,8 +173,55 @@ namespace bpm
 
 			process(m_pad.get());
 
+			if (!m_connected)
+			{
+				if (const auto now = std::chrono::steady_clock::now(); now - last_bind >= std::chrono::seconds(3))
+				{
+					last_bind = now;
+
+					if (!rebind())
+					{
+						return;
+					}
+				}
+			}
+
 			thread_ctrl::wait_for(8000);
 		}
+	}
+
+	bool input::rebind()
+	{
+		const pad_handler handler_type = m_pad->m_pad_handler;
+		const u32 player_id = m_pad->m_player_id;
+
+		std::shared_ptr<PadHandlerBase> handler = gui_pad_thread::get_handler(handler_type);
+
+		if (!handler)
+		{
+			return false;
+		}
+
+		handler->Init();
+
+		auto pad = std::make_shared<Pad>(handler_type, player_id, CELL_PAD_STATUS_DISCONNECTED, CELL_PAD_CAPABILITY_PS3_CONFORMITY | CELL_PAD_CAPABILITY_PRESS_MODE | CELL_PAD_CAPABILITY_ACTUATOR, CELL_PAD_DEV_TYPE_STANDARD);
+
+		if (!handler->bindPadToDevice(pad))
+		{
+			// Keep the old handler, it may still find the controller on its own
+			return true;
+		}
+
+		handler->process();
+
+		if (pad->is_connected())
+		{
+			gui_log.notice("Big Picture Mode: found controller '%s' of player %d", g_cfg_input.player[player_id]->device.to_string(), player_id + 1);
+		}
+
+		m_handler = std::move(handler);
+		m_pad = std::move(pad);
+		return true;
 	}
 
 	void input::run_with_emu_pads()
