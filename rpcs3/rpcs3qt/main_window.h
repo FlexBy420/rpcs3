@@ -26,6 +26,14 @@ class kernel_explorer;
 class system_cmd_dialog;
 class gui_pad_thread;
 
+class QWindow;
+class QImage;
+
+namespace bpm
+{
+	class window;
+}
+
 struct gui_game_info;
 
 namespace compat
@@ -74,6 +82,21 @@ public:
 	void OnMissingFw();
 	static bool InstallPackages(main_window* mw, QStringList file_paths = {}, bool from_boot = false, bool from_optical_drive = false);
 	static void InstallPup(main_window* mw, QString file_path = "");
+
+	void OpenBigPicture(bool play_intro = true);
+	void CloseBigPicture();
+	bool IsBigPictureActive() const { return !!m_big_picture; }
+	QScreen* GetBigPictureScreen() const;
+
+	// The window a game is shown in when it is embedded into Big Picture Mode (nullptr if it gets its own window)
+	QWindow* GetBigPictureGameHost() const;
+	void SetBigPictureGameWindow(QWindow* game_window);
+
+	// Shows the home menu of a game that was started from Big Picture Mode. Returns false if Big Picture Mode isn't open.
+	bool OpenBigPictureHomeMenu(bool quick_menu, std::function<void()> on_close);
+
+	// The current picture of the game, shown behind the home menu of Big Picture Mode
+	void SetBigPictureGameFrame(const QImage& frame);
 
 Q_SIGNALS:
 	void RequestLanguageChange(const QString& language);
@@ -129,6 +152,7 @@ protected:
 	void dragMoveEvent(QDragMoveEvent* event) override;
 
 private:
+	void InitFirstShow();
 	void ConfigureGuiFromSettings();
 	void RepaintToolBarIcons();
 	void CreateActions();
@@ -193,10 +217,12 @@ private:
 	std::shared_ptr<persistent_settings> m_persistent_settings;
 
 	update_manager m_updater;
+	bool m_update_available = false; // Shown in Big Picture Mode as well
 
 	shortcut_handler* m_shortcut_handler = nullptr;
 
 	std::unique_ptr<gui_pad_thread> m_gui_pad_thread;
+	bpm::window* m_big_picture = nullptr;
 
 	system_state m_system_state = system_state::stopped;
 	bool m_with_cli_boot = false;

@@ -556,6 +556,12 @@ bool PadHandlerBase::bindPadToDevice(std::shared_ptr<Pad> pad)
 		pad->m_orientation_reset_button_index = static_cast<s32>(pad->m_buttons.size()) - 1;
 	}
 
+	pad->m_buttons.emplace_back(special_button_offset, mapping[button::bpm_menu_button], special_button_value::bpm_menu);
+	pad->m_bpm_menu_button_index = static_cast<s32>(pad->m_buttons.size()) - 1;
+
+	pad->m_buttons.emplace_back(special_button_offset, mapping[button::bpm_quick_menu_button], special_button_value::bpm_quick_menu);
+	pad->m_bpm_quick_menu_button_index = static_cast<s32>(pad->m_buttons.size()) - 1;
+
 	pad->m_buttons.emplace_back(CELL_PAD_BTN_OFFSET_DIGITAL1, mapping[button::up], CELL_PAD_CTRL_UP);
 	pad->m_buttons.emplace_back(CELL_PAD_BTN_OFFSET_DIGITAL1, mapping[button::down], CELL_PAD_CTRL_DOWN);
 	pad->m_buttons.emplace_back(CELL_PAD_BTN_OFFSET_DIGITAL1, mapping[button::left], CELL_PAD_CTRL_LEFT);
@@ -655,6 +661,9 @@ std::array<std::vector<std::set<u32>>, PadHandlerBase::button::button_count> Pad
 	{
 		mapping[button::orientation_reset_button] = find_key_combos(button_list, cfg->orientation_reset_button.to_string());
 	}
+
+	mapping[button::bpm_menu_button] = find_key_combos(button_list, cfg->bpm_menu_button.to_string());
+	mapping[button::bpm_quick_menu_button] = find_key_combos(button_list, cfg->bpm_quick_menu_button.to_string());
 
 	return mapping;
 }

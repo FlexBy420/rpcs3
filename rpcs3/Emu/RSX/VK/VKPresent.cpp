@@ -6,6 +6,7 @@
 #include "Emu/RSX/Overlays/overlay_manager.h"
 #include "Emu/RSX/Overlays/overlay_debug_overlay.h"
 #include "Emu/Cell/Modules/cellVideoOut.h"
+#include "Emu/emu_callbacks.h"
 #include "Emu/Io/openxr/openxr_thread.h"
 
 #include "upscalers/bilinear_pass.hpp"
@@ -17,6 +18,7 @@
 #include "Emu/RSX/NV47/HW/context_accessors.define.h"
 
 extern atomic_t<bool> g_user_asked_for_screenshot;
+extern atomic_t<bool> g_frontend_asked_for_frame;
 extern atomic_t<recording_mode> g_recording_mode;
 
 namespace
@@ -690,7 +692,8 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 	const bool has_overlay = (overlay_manager && overlay_manager->has_visible());
 	const bool user_asked_for_screenshot = g_user_asked_for_screenshot.exchange(false);
 	const bool user_is_recording = (g_recording_mode != recording_mode::stopped && m_frame->can_consume_frame());
-	const bool need_media_capture = user_asked_for_screenshot || user_is_recording;
+	const bool frontend_asked_for_frame = image_to_flip && g_frontend_asked_for_frame.exchange(false);
+	const bool need_media_capture = user_asked_for_screenshot || user_is_recording || frontend_asked_for_frame;
 
 	const auto render_overlays = [&](vk::framebuffer_holder* fbo, const areau& area)
 	{
@@ -734,7 +737,8 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 
 		vk::image* image_to_copy = image_to_flip;
 
-		if (g_cfg.video.record_with_overlays && has_overlay)
+		// The front-end only wants the picture of the game
+		if (g_cfg.video.record_with_overlays && has_overlay && (user_asked_for_screenshot || user_is_recording))
 		{
 			const auto key = vk::get_renderpass_key(m_swapchain->get_surface_format());
 			single_target_pass = vk::get_renderpass(*m_device, key);
@@ -766,11 +770,24 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 		driver_manager.set_enabled(true);
 
 		const bool is_bgra = image_to_copy->format() == VK_FORMAT_B8G8R8A8_UNORM;
+
+		if (frontend_asked_for_frame && g_emu_callbacks.on_frame_captured)
+		{
+			if (user_asked_for_screenshot || user_is_recording)
+			{
+				g_emu_callbacks.on_frame_captured(std::vector<u8>(sshot_frame), buffer_width, buffer_height, is_bgra);
+			}
+			else
+			{
+				g_emu_callbacks.on_frame_captured(std::move(sshot_frame), buffer_width, buffer_height, is_bgra);
+			}
+		}
+
 		if (user_asked_for_screenshot)
 		{
 			m_frame->take_screenshot(std::move(sshot_frame), buffer_width, buffer_height, is_bgra);
 		}
-		else
+		else if (user_is_recording)
 		{
 			m_frame->present_frame(std::move(sshot_frame), buffer_width * 4, buffer_width, buffer_height, is_bgra);
 		}

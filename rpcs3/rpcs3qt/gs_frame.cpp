@@ -67,11 +67,12 @@ namespace pad
 	extern atomic_t<bool> g_home_menu_requested;
 }
 
-gs_frame::gs_frame(QScreen* screen, const QRect& geometry, const QIcon& appIcon, std::shared_ptr<gui_settings> gui_settings, bool force_fullscreen)
-	: QWindow()
+gs_frame::gs_frame(QScreen* screen, const QRect& geometry, const QIcon& appIcon, std::shared_ptr<gui_settings> gui_settings, bool force_fullscreen, QWindow* embed_parent)
+	: QWindow(embed_parent)
 	, m_initial_geometry(geometry)
 	, m_gui_settings(std::move(gui_settings))
-	, m_start_games_fullscreen(force_fullscreen)
+	, m_start_games_fullscreen(force_fullscreen && !embed_parent)
+	, m_embedded(!!embed_parent)
 	, m_renderer(g_cfg.video.renderer)
 {
 	m_window_title = Emu.GetFormattedTitle(0);
@@ -116,7 +117,12 @@ gs_frame::gs_frame(QScreen* screen, const QRect& geometry, const QIcon& appIcon,
 
 	setMinimumWidth(160);
 	setMinimumHeight(90);
-	setScreen(screen);
+
+	if (!m_embedded)
+	{
+		setScreen(screen);
+	}
+
 	setGeometry(geometry);
 	setTitle(QString::fromStdString(m_window_title));
 
@@ -218,6 +224,13 @@ void gs_frame::paintEvent(QPaintEvent* event)
 
 void gs_frame::showEvent(QShowEvent* event)
 {
+	// Embedded game windows are placed by their parent
+	if (m_embedded)
+	{
+		QWindow::showEvent(event);
+		return;
+	}
+
 	// We have to calculate new window positions, since the frame is only known once the window was created.
 	// We will try to find the originally requested dimensions if possible by moving the frame.
 
@@ -441,6 +454,12 @@ void gs_frame::toggle_fullscreen()
 {
 	Emu.CallFromMainThread([this]()
 	{
+		// An embedded game window always fills its parent, which is full-screen already
+		if (m_embedded)
+		{
+			return;
+		}
+
 		if (visibility() == FullScreen)
 		{
 			// Change to the last recorded visibility. Sanitize it just in case.
@@ -651,9 +670,13 @@ bool gs_frame::get_mouse_lock_state()
 void gs_frame::hide_on_close()
 {
 	// Make sure not to save the hidden state, which is useless to us.
-	const Visibility current_visibility = visibility();
-	m_gui_settings->SetValue(gui::gs_visibility, gui::visibility_to_string(current_visibility == Visibility::Hidden ? m_visibility : current_visibility), false);
-	m_gui_settings->SetValue(gui::gs_geometry, geometry(), true);
+	// The geometry of an embedded window says nothing about the regular game window.
+	if (!m_embedded)
+	{
+		const Visibility current_visibility = visibility();
+		m_gui_settings->SetValue(gui::gs_visibility, gui::visibility_to_string(current_visibility == Visibility::Hidden ? m_visibility : current_visibility), false);
+		m_gui_settings->SetValue(gui::gs_geometry, geometry(), true);
+	}
 
 	if (!g_progr_text)
 	{
@@ -718,6 +741,12 @@ void gs_frame::show()
 	Emu.CallFromMainThread([this]()
 	{
 		QWindow::show();
+
+		if (m_embedded)
+		{
+			requestActivate();
+			return;
+		}
 
 		if (g_cfg.misc.start_fullscreen || m_start_games_fullscreen)
 		{

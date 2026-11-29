@@ -90,6 +90,7 @@
 #include "util/sysinfo.hpp"
 
 #include "Input/gui_pad_thread.h"
+#include "big_picture/bpm_window.h"
 
 #include "ui_main_window.h"
 
@@ -194,6 +195,7 @@ main_window::main_window(std::shared_ptr<gui_settings> gui_settings, std::shared
 
 main_window::~main_window()
 {
+	delete m_big_picture;
 }
 
 /* An init method is used so that RPCS3App can create the necessary connects before calling init (specifically the stylesheet connect).
@@ -256,6 +258,9 @@ void main_window::Init()
 	connect(&m_updater, &update_manager::signal_update_available, this, [this](bool update_available)
 	{
 		ui->menuBar->cornerWidget()->setVisible(update_available);
+
+		m_update_available = update_available;
+		if (m_big_picture) m_big_picture->set_update_available(update_available);
 	});
 #else
 	ui->menuUpdate_Available->menuAction()->setVisible(false);
@@ -263,6 +268,9 @@ void main_window::Init()
 	connect(&m_updater, &update_manager::signal_update_available, this, [this](bool update_available)
 	{
 		ui->menuUpdate_Available->menuAction()->setVisible(update_available);
+
+		m_update_available = update_available;
+		if (m_big_picture) m_big_picture->set_update_available(update_available);
 	});
 #endif
 
@@ -299,7 +307,11 @@ void main_window::Init()
 void main_window::show()
 {
 	QMainWindow::show();
+	InitFirstShow();
+}
 
+void main_window::InitFirstShow()
+{
 	if (std::exchange(m_shown, true))
 	{
 		return;
@@ -309,7 +321,8 @@ void main_window::show()
 #ifdef RPCS3_UPDATE_SUPPORTED
 	if (const auto update_value = m_gui_settings->GetValue(gui::m_check_upd_start).toString(); update_value != gui::update_off)
 	{
-		const bool in_background = m_with_cli_boot || update_value == gui::update_bkg;
+		// Don't pop up dialogs on top of Big Picture Mode
+		const bool in_background = m_with_cli_boot || IsBigPictureActive() || update_value == gui::update_bkg;
 		const bool auto_accept   = !in_background && update_value == gui::update_auto;
 		m_updater.check_for_updates(true, in_background, auto_accept, this);
 	}
@@ -323,7 +336,8 @@ void main_window::update_gui_pad_thread()
 {
 	const bool enabled = m_gui_settings->GetValue(gui::nav_enabled).toBool();
 
-	if (enabled && Emu.IsStopped())
+	// Big Picture Mode reads the controller on its own
+	if (enabled && Emu.IsStopped() && !IsBigPictureActive())
 	{
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 		if (!m_gui_pad_thread)
@@ -1970,6 +1984,11 @@ void main_window::RepaintToolBarIcons()
 
 void main_window::OnEmuRun(bool /*start_playtime*/)
 {
+	if (m_big_picture)
+	{
+		m_big_picture->on_emulation_started();
+	}
+
 	const QString title = GetCurrentTitle();
 	const QString restart_tooltip = tr("Restart %0").arg(title);
 	const QString pause_tooltip = tr("Pause %0").arg(title);
@@ -2090,6 +2109,115 @@ void main_window::OnEmuStop()
 	update_gui_pad_thread();
 
 	m_system_state = system_state::stopped;
+
+	if (m_big_picture)
+	{
+		m_big_picture->on_emulation_stopped();
+	}
+}
+
+void main_window::OpenBigPicture(bool play_intro)
+{
+	if (!m_big_picture)
+	{
+		m_big_picture = new bpm::window(m_gui_settings, m_emu_settings, m_persistent_settings, m_game_list_frame);
+
+		connect(m_big_picture, &bpm::window::request_boot, this, [this](const game_info& game, cfg_mode mode, const std::string& savestate)
+		{
+			Q_EMIT m_game_list_frame->RequestBoot(game, mode, "", savestate);
+		});
+		connect(m_big_picture, &bpm::window::emu_settings_changed, this, [this]()
+		{
+			Q_EMIT NotifyEmuSettingsChange();
+			m_log_frame->LoadSettings();
+		});
+		connect(m_big_picture, &bpm::window::request_exit, this, &main_window::CloseBigPicture);
+		connect(m_big_picture, &bpm::window::request_update_check, this, [this]()
+		{
+#ifdef RPCS3_UPDATE_SUPPORTED
+			// The dialogs of the updater are shown inside Big Picture Mode
+			m_updater.check_for_updates(false, false, false, m_big_picture);
+#else
+			QMessageBox::warning(m_big_picture, tr("Auto-updater"), tr("The auto-updater isn't available for your OS currently."));
+#endif
+		});
+		connect(m_big_picture, &bpm::window::request_quit, this, [this]()
+		{
+			CloseBigPicture();
+			close();
+		});
+	}
+
+	m_big_picture->set_update_available(m_update_available);
+
+	// Stop the regular controller navigation, Big Picture Mode reads the controller on its own
+	update_gui_pad_thread();
+
+	// No Qt progress dialogs on top of Big Picture Mode
+	m_game_list_frame->SetShowProgressDialog(false);
+
+	// Big Picture Mode is a separate interface. The regular window stays hidden until we leave it.
+	hide();
+	InitFirstShow();
+
+	m_big_picture->open(play_intro);
+}
+
+QScreen* main_window::GetBigPictureScreen() const
+{
+	return m_big_picture ? m_big_picture->target_screen() : nullptr;
+}
+
+QWindow* main_window::GetBigPictureGameHost() const
+{
+	return m_big_picture ? m_big_picture->game_host() : nullptr;
+}
+
+void main_window::SetBigPictureGameWindow(QWindow* game_window)
+{
+	if (m_big_picture)
+	{
+		m_big_picture->attach_game_window(game_window);
+	}
+}
+
+bool main_window::OpenBigPictureHomeMenu(bool quick_menu, std::function<void()> on_close)
+{
+	if (!m_big_picture)
+	{
+		return false;
+	}
+
+	m_big_picture->open_home_menu(quick_menu, std::move(on_close));
+	return true;
+}
+
+void main_window::SetBigPictureGameFrame(const QImage& frame)
+{
+	if (m_big_picture)
+	{
+		m_big_picture->set_game_frame(frame);
+	}
+}
+
+void main_window::CloseBigPicture()
+{
+	if (!m_big_picture)
+	{
+		return;
+	}
+
+	m_big_picture->hide();
+	m_big_picture->deleteLater();
+	m_big_picture = nullptr;
+
+	m_game_list_frame->SetShowProgressDialog(true);
+
+	update_gui_pad_thread();
+
+	show();
+	raise();
+	activateWindow();
 }
 
 void main_window::OnEmuReady()
@@ -3417,25 +3545,8 @@ void main_window::CreateConnects()
 
 	connect(ui->bigPictureModeAct, &QAction::triggered, this, [this]()
 	{
-		if (Emu.IsBootingRestricted())
-		{
-			gui_log.notice("Big Picture Mode: boot request ignored, booting is currently restricted.");
-			return;
-		}
-
-		if (!m_gui_settings->GetBootConfirmation(this, gui::ib_confirm_boot))
-		{
-			gui_log.notice("Big Picture Mode: boot cancelled by user at confirmation dialog.");
-			return;
-		}
-
-		gui_log.notice("Booting Big Picture Mode from main window");
-		Emu.GracefulShutdown(false);
-
-		if (!Emu.BootBigPictureMode())
-		{
-			gui_log.error("Failed to start Big Picture Mode.");
-		}
+		gui_log.notice("Opening Big Picture Mode from main window");
+		OpenBigPicture(true);
 	});
 
 	connect(ui->showLogAct, &QAction::triggered, this, [this](bool checked)

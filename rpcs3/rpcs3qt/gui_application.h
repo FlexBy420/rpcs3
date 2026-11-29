@@ -51,6 +51,11 @@ public:
 		m_use_cli_style = use_cli_style;
 	}
 
+	void SetStartBigPicture(bool start_big_picture)
+	{
+		m_start_big_picture = start_big_picture;
+	}
+
 	void SetWithCliBoot(bool with_cli_boot = false)
 	{
 		m_with_cli_boot = with_cli_boot;
@@ -74,6 +79,8 @@ public:
 	static s32 get_language_id();
 
 	std::unique_ptr<gs_frame> get_gs_frame();
+
+	bool is_headless_cache_build() const;
 
 	main_window* m_main_window = nullptr;
 
@@ -122,6 +129,7 @@ private:
 	bool m_show_gui = true;
 	bool m_use_cli_style = false;
 	bool m_with_cli_boot = false;
+	bool m_start_big_picture = false;
 	bool m_start_games_fullscreen = false;
 	int m_game_screen_index = -1;
 

@@ -9,6 +9,11 @@ LOG_CHANNEL(upnp_log, "UPNP");
 
 upnp_handler::~upnp_handler()
 {
+	if (m_discovery_thread.joinable())
+	{
+		m_discovery_thread.join();
+	}
+
 	std::lock_guard lock(m_mutex);
 
 	for (const auto& [protocol, prot_bindings] : m_bindings)
@@ -23,6 +28,43 @@ upnp_handler::~upnp_handler()
 }
 
 void upnp_handler::upnp_enable()
+{
+	if (m_discovery_thread.joinable())
+	{
+		return;
+	}
+
+	m_discovering = 1;
+	m_discovery_thread = std::thread([this]()
+	{
+		discover();
+
+		std::vector<pending_redir> pending;
+		{
+			std::lock_guard lock(m_pending_mutex);
+			pending = std::move(m_pending);
+			m_pending.clear();
+
+			m_discovering = 0;
+			m_discovering.notify_all();
+		}
+
+		for (const pending_redir& redir : pending)
+		{
+			add_port_redir(redir.addr, redir.internal_port, redir.protocol);
+		}
+	});
+}
+
+void upnp_handler::wait_for_discovery() const
+{
+	while (m_discovering)
+	{
+		m_discovering.wait(1);
+	}
+}
+
+void upnp_handler::discover()
 {
 	std::lock_guard lock(m_mutex);
 
@@ -116,6 +158,18 @@ void upnp_handler::upnp_enable()
 
 void upnp_handler::add_port_redir(const std::string& addr, u16 internal_port, std::string_view protocol)
 {
+	if (m_discovering)
+	{
+		std::lock_guard lock(m_pending_mutex);
+
+		if (m_discovering)
+		{
+			// Don't block the caller (which may be the main thread) until the router was found
+			m_pending.push_back({ addr, internal_port, std::string(protocol) });
+			return;
+		}
+	}
+
 	if (!m_active)
 		return;
 
@@ -154,6 +208,17 @@ void upnp_handler::add_port_redir(const std::string& addr, u16 internal_port, st
 
 void upnp_handler::remove_port_redir(u16 internal_port, std::string_view protocol)
 {
+	if (m_discovering)
+	{
+		std::lock_guard lock(m_pending_mutex);
+
+		if (m_discovering)
+		{
+			std::erase_if(m_pending, [&](const pending_redir& redir) { return redir.internal_port == internal_port && redir.protocol == protocol; });
+			return;
+		}
+	}
+
 	if (!m_active)
 		return;
 
@@ -186,5 +251,6 @@ void upnp_handler::remove_port_redir_external(u16 external_port, std::string_vie
 
 bool upnp_handler::is_active() const
 {
+	wait_for_discovery();
 	return m_active;
 }

@@ -164,7 +164,7 @@ game_list_frame::game_list_frame(std::shared_ptr<gui_settings> gui_settings, std
 	});
 	connect(&m_refresh_watcher, &QFutureWatcher<void>::progressValueChanged, this, [this](int value)
 	{
-		if (m_progress_dialog)
+		if (m_progress_dialog && m_show_progress_dialog)
 		{
 			m_progress_dialog->SetValue(value);
 		}
@@ -235,6 +235,17 @@ void game_list_frame::LoadSettings()
 	m_play_hover_music = m_gui_settings->GetValue(gui::gl_hover_music).toBool();
 
 	m_game_list->sync_header_actions(m_column_acts, [this](int col) { return m_gui_settings->GetGamelistColVisibility(static_cast<gui::game_list_columns>(col)); });
+}
+
+void game_list_frame::SetShowProgressDialog(bool show)
+{
+	m_show_progress_dialog = show;
+
+	if (!show && m_progress_dialog)
+	{
+		m_progress_dialog->reset();
+		m_progress_dialog->hide();
+	}
 }
 
 game_list_frame::~game_list_frame()
@@ -391,7 +402,8 @@ void game_list_frame::Refresh(const bool from_drive, const std::vector<std::stri
 		m_game_data.clear();
 		m_notes.clear();
 
-		if (m_progress_dialog)
+		// Big Picture Mode shows its own loading state
+		if (m_progress_dialog && m_show_progress_dialog)
 		{
 			m_progress_dialog->SetValue(0);
 		}

@@ -127,6 +127,9 @@
     <Filter Include="Gui\screenshot manager">
       <UniqueIdentifier>{b227bdd4-16f5-4f6e-a8b2-8b1f4bdc606a}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Gui\big picture">
+      <UniqueIdentifier>{69c40c2f-f4f3-45e9-b300-4ab805401c14}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Gui\patch manager">
       <UniqueIdentifier>{e72a0cbe-fbcd-4a0b-8c17-a2a3b7a42258}</UniqueIdentifier>
     </Filter>
@@ -333,8 +336,26 @@
     <ClCompile Include="QTGeneratedFiles\qrc_resources.cpp">
       <Filter>Generated Files</Filter>
     </ClCompile>
+    <ClCompile Include="QTGeneratedFiles\Debug\moc_bpm_game_library.cpp">
+      <Filter>Generated Files\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="QTGeneratedFiles\Debug\moc_bpm_input.cpp">
+      <Filter>Generated Files\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="QTGeneratedFiles\Debug\moc_bpm_window.cpp">
+      <Filter>Generated Files\Debug</Filter>
+    </ClCompile>
     <ClCompile Include="QTGeneratedFiles\Debug\moc_welcome_dialog.cpp">
       <Filter>Generated Files\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="QTGeneratedFiles\Release\moc_bpm_game_library.cpp">
+      <Filter>Generated Files\Release</Filter>
+    </ClCompile>
+    <ClCompile Include="QTGeneratedFiles\Release\moc_bpm_input.cpp">
+      <Filter>Generated Files\Release</Filter>
+    </ClCompile>
+    <ClCompile Include="QTGeneratedFiles\Release\moc_bpm_window.cpp">
+      <Filter>Generated Files\Release</Filter>
     </ClCompile>
     <ClCompile Include="QTGeneratedFiles\Release\moc_welcome_dialog.cpp">
       <Filter>Generated Files\Release</Filter>
@@ -389,6 +410,69 @@
     </ClCompile>
     <ClCompile Include="rpcs3qt\about_dialog.cpp">
       <Filter>Gui\misc dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_background.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_details_page.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_game_library.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_home_page.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_input.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_intro.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_library_page.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_list_page.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_movie.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_game_menu.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_option_pages.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_theme.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_window.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_dialog.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_game_grid.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_main_page.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_rpcn.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_trophies_page.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_users.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_qt_dialogs.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_pads.cpp">
+      <Filter>Gui\big picture</Filter>
     </ClCompile>
     <ClCompile Include="rpcs3qt\welcome_dialog.cpp">
       <Filter>Gui\misc dialogs</Filter>
@@ -1538,6 +1622,63 @@
     <ClInclude Include="rpcs3qt\permissions.h">
       <Filter>Gui\utils</Filter>
     </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_background.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_details_page.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_home_page.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_intro.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_library_page.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_list_page.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_movie.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_game_menu.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_option_pages.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_page.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_settings.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_theme.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_dialog.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_game_grid.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_main_page.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_rpcn.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_trophies_page.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_users.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_pads.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
     <ClInclude Include="rpcs3qt\gui_game_info.h">
       <Filter>Gui\game list</Filter>
     </ClInclude>
@@ -1626,6 +1767,15 @@
     </CustomBuild>
     <CustomBuild Include="rpcs3qt\about_dialog.h">
       <Filter>Gui\misc dialogs</Filter>
+    </CustomBuild>
+    <CustomBuild Include="rpcs3qt\big_picture\bpm_game_library.h">
+      <Filter>Gui\big picture</Filter>
+    </CustomBuild>
+    <CustomBuild Include="rpcs3qt\big_picture\bpm_input.h">
+      <Filter>Gui\big picture</Filter>
+    </CustomBuild>
+    <CustomBuild Include="rpcs3qt\big_picture\bpm_window.h">
+      <Filter>Gui\big picture</Filter>
     </CustomBuild>
     <CustomBuild Include="rpcs3qt\welcome_dialog.h">
       <Filter>Gui\misc dialogs</Filter>

@@ -1468,6 +1468,12 @@ bool evdev_joystick_handler::bindPadToDevice(std::shared_ptr<Pad> pad)
 		pad->m_orientation_reset_button_index = static_cast<s32>(pad->m_buttons.size()) - 1;
 	}
 
+	pad->m_buttons.emplace_back(special_button_offset, find_buttons(cfg->bpm_menu_button), special_button_value::bpm_menu);
+	pad->m_bpm_menu_button_index = static_cast<s32>(pad->m_buttons.size()) - 1;
+
+	pad->m_buttons.emplace_back(special_button_offset, find_buttons(cfg->bpm_quick_menu_button), special_button_value::bpm_quick_menu);
+	pad->m_bpm_quick_menu_button_index = static_cast<s32>(pad->m_buttons.size()) - 1;
+
 	pad->m_buttons.emplace_back(CELL_PAD_BTN_OFFSET_DIGITAL2, find_buttons(cfg->triangle), CELL_PAD_CTRL_TRIANGLE);
 	pad->m_buttons.emplace_back(CELL_PAD_BTN_OFFSET_DIGITAL2, find_buttons(cfg->circle),   CELL_PAD_CTRL_CIRCLE);
 	pad->m_buttons.emplace_back(CELL_PAD_BTN_OFFSET_DIGITAL2, find_buttons(cfg->cross),    CELL_PAD_CTRL_CROSS);

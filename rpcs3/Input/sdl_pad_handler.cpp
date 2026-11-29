@@ -138,6 +138,10 @@ void sdl_pad_handler::init_config(cfg_pad* cfg)
 	cfg->analog_limiter_button.def = ::at32(button_list, SDLKeyCodes::None);
 	cfg->orientation_reset_button.def = ::at32(button_list, SDLKeyCodes::None);
 
+	// The extra buttons
+	cfg->bpm_menu_button.def = ::at32(button_list, SDLKeyCodes::Misc2);
+	cfg->bpm_quick_menu_button.def = ::at32(button_list, SDLKeyCodes::Misc1);
+
 	// Set default misc variables
 	cfg->lstick_anti_deadzone.def = static_cast<u32>(0.13 * thumb_max); // 13%
 	cfg->rstick_anti_deadzone.def = static_cast<u32>(0.13 * thumb_max); // 13%

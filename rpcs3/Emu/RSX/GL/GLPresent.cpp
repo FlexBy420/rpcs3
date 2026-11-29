@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Emu/emu_callbacks.h"
 #include "GLGSRender.h"
 
 #include "upscalers/bilinear_pass.hpp"
@@ -17,6 +18,7 @@
 LOG_CHANNEL(screenshot_log, "SCREENSHOT");
 
 extern atomic_t<bool> g_user_asked_for_screenshot;
+extern atomic_t<bool> g_frontend_asked_for_frame;
 extern atomic_t<recording_mode> g_recording_mode;
 
 namespace gl
@@ -398,14 +400,17 @@ bool GLGSRender::present_frame(const rsx::display_flip_info_t& info)
 	if (image_to_flip)
 	{
 		const bool user_asked_for_screenshot = g_user_asked_for_screenshot.exchange(false);
+		const bool user_is_recording = g_recording_mode != recording_mode::stopped && m_frame->can_consume_frame();
+		const bool frontend_asked_for_frame = g_frontend_asked_for_frame.exchange(false);
 
-		if (user_asked_for_screenshot || (g_recording_mode != recording_mode::stopped && m_frame->can_consume_frame()))
+		if (user_asked_for_screenshot || user_is_recording || frontend_asked_for_frame)
 		{
 			static const gl::pixel_pack_settings pack_settings{};
 
 			gl::texture* tex = image_to_flip;
 
-			if (g_cfg.video.record_with_overlays)
+			// The front-end only wants the picture of the game
+			if (g_cfg.video.record_with_overlays && (user_asked_for_screenshot || user_is_recording))
 			{
 				m_sshot_fbo.create();
 
@@ -429,13 +434,28 @@ bool GLGSRender::present_frame(const rsx::display_flip_info_t& info)
 			{
 				screenshot_log.error("Failed to capture image: 0x%x", err);
 			}
-			else if (user_asked_for_screenshot)
-			{
-				m_frame->take_screenshot(std::move(sshot_frame), buffer_width, buffer_height, false);
-			}
 			else
 			{
-				m_frame->present_frame(std::move(sshot_frame), buffer_width * 4, buffer_width, buffer_height, false);
+				if (frontend_asked_for_frame && g_emu_callbacks.on_frame_captured)
+				{
+					if (user_asked_for_screenshot || user_is_recording)
+					{
+						g_emu_callbacks.on_frame_captured(std::vector<u8>(sshot_frame), buffer_width, buffer_height, false);
+					}
+					else
+					{
+						g_emu_callbacks.on_frame_captured(std::move(sshot_frame), buffer_width, buffer_height, false);
+					}
+				}
+
+				if (user_asked_for_screenshot)
+				{
+					m_frame->take_screenshot(std::move(sshot_frame), buffer_width, buffer_height, false);
+				}
+				else if (user_is_recording)
+				{
+					m_frame->present_frame(std::move(sshot_frame), buffer_width * 4, buffer_width, buffer_height, false);
+				}
 			}
 		}
 

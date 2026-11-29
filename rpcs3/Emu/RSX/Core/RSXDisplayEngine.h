@@ -55,6 +55,7 @@ namespace rsx
 
 		// Vblank
 		atomic_t<u64> vblank_count{0};
+		atomic_t<u64> presented_guest_frames{0}; // Frames of the game that reached the screen (not the native UI alone)
 		u64 vblank_at_flip = umax;
 		u64 flip_notification_count = 0;
 
@@ -115,6 +116,7 @@ namespace rsx
 		u64 get_last_guest_flip_timestamp() const { return last_guest_flip_timestamp; }
 		u64 get_last_host_flip_timestamp() const { return last_host_flip_timestamp; }
 		u64 get_vblank_count() const { return vblank_count; }
+		u64 get_presented_guest_frames() const { return presented_guest_frames; }
 
 		// Records the finished frame of a context for the next guest flip
 		void queue_frame(const context* ctx, u32 buffer);

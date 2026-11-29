@@ -220,6 +220,9 @@ public:
 	std::function<void(u32)> init_mem_containers;
 	std::function<void()> after_kill_callback;
 
+	// Counts savestates that could not be created (the emulation goes on then). Lets front-ends notice the failure.
+	atomic_t<u32> savestate_failure_count{0};
+
 	u32 m_boot_source_type = 0; // CELL_GAME_GAMETYPE_SYS
 
 	u32 GetBootSourceType() const

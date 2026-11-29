@@ -2013,7 +2013,29 @@ game_boot_result Emulator::Load(const std::string& title_id, bool is_disc_patch,
 					const std::set<std::string> dirs = GetGameDirs();
 					dir_queue.insert(std::end(dir_queue), std::begin(dirs), std::end(dirs));
 				}
+			}
 
+			g_fxo->init<named_thread>("SPRX Loader"sv, [this, dir_queue, path = std::move(path), is_fast = m_precompilation_option.is_fast]() mutable
+			{
+#ifdef __APPLE__
+				// Apple Silicon W^X: this thread invokes ppu_initialize()
+				// and ppu_precompile(), which write into MAP_JIT pages.
+				// Without enabling write mode here, these writes segfault
+				// before the game can boot (reproducible: RDR BLUS30418
+				// crashes ~12s into boot at 0x300010000). Pair the enable
+				// with an RAII guard so execute mode is restored on every
+				// exit path (return, exception, etc.).
+				pthread_jit_write_protect_np(false);
+
+				struct jit_write_guard
+				{
+					~jit_write_guard() noexcept
+					{
+						pthread_jit_write_protect_np(true);
+					}
+				} _jit_guard;
+#endif
+				// Decrypting and loading the executable can take a while. Do it here, so that the main thread (and the GUI) doesn't freeze.
 				if (fs::is_file(path))
 				{
 					// Compile binary first
@@ -2034,28 +2056,12 @@ game_boot_result Emulator::Load(const std::string& title_id, bool is_disc_patch,
 						sys_log.error("Failed to load binary '%s' (%s)", path, obj.get_error());
 					}
 				}
-			}
 
-			g_fxo->init<named_thread>("SPRX Loader"sv, [this, dir_queue, is_fast = m_precompilation_option.is_fast]() mutable
-			{
-#ifdef __APPLE__
-				// Apple Silicon W^X: this thread invokes ppu_initialize()
-				// and ppu_precompile(), which write into MAP_JIT pages.
-				// Without enabling write mode here, these writes segfault
-				// before the game can boot (reproducible: RDR BLUS30418
-				// crashes ~12s into boot at 0x300010000). Pair the enable
-				// with an RAII guard so execute mode is restored on every
-				// exit path (return, exception, etc.).
-				pthread_jit_write_protect_np(false);
-
-				struct jit_write_guard
+				if (Emu.IsStopped())
 				{
-					~jit_write_guard() noexcept
-					{
-						pthread_jit_write_protect_np(true);
-					}
-				} _jit_guard;
-#endif
+					return;
+				}
+
 				std::vector<ppu_module<lv2_obj>*> mod_list;
 
 				if (auto& _main = *ensure(g_fxo->try_get<main_ppu_module<lv2_obj>>()); !_main.path.empty())
@@ -2092,7 +2098,15 @@ game_boot_result Emulator::Load(const std::string& title_id, bool is_disc_patch,
 				});
 			});
 
-			Run(false);
+			// The front-end may have stopped the cache creation already (e.g. canceled while it was being set up)
+			if (IsReady())
+			{
+				Run(false);
+			}
+			else
+			{
+				sys_log.warning("Cache creation was stopped before it started");
+			}
 
 			return game_boot_result::no_errors;
 		}
@@ -3506,6 +3520,8 @@ void Emulator::Kill(bool allow_autoexit, bool savestate, savestate_stage* save_s
 
 							// Reset after_kill_callback (which is usually used for Emu.Restart in combination with savestates)
 							Emu.after_kill_callback = nullptr;
+
+							Emu.savestate_failure_count++;
 						}
 					}
 				} success_guard {};

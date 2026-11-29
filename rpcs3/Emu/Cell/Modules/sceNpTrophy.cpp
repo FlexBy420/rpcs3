@@ -45,6 +45,20 @@ struct trophy_context_t
 
 	trophy_context_t() = default;
 
+	void set_current_name() const
+	{
+		if (read_only || trp_name.empty())
+		{
+			return;
+		}
+
+		if (current_trophy_name* current_id = g_fxo->try_get<current_trophy_name>())
+		{
+			std::lock_guard lock(current_id->mtx);
+			current_id->name = trp_name;
+		}
+	}
+
 	trophy_context_t(utils::serial& ar)
 		: trp_name(ar.pop<std::string>())
 	{
@@ -61,10 +75,12 @@ struct trophy_context_t
 		if (!ar.pop<bool>())
 		{
 			ar(read_only);
+			set_current_name();
 			return;
 		}
 
 		ar(read_only);
+		set_current_name();
 
 		if (!trp_stream && g_cfg.savestate.state_inspection_mode)
 		{

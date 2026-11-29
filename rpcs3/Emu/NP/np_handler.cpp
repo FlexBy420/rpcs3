@@ -483,7 +483,8 @@ namespace np
 
 			discover_route();
 
-			if (g_cfg.net.upnp_enabled)
+			// The cache builder doesn't run any game code, so it doesn't need port mappings
+			if (g_cfg.net.upnp_enabled && Emu.GetBootMode() != boot_mode::cache_builder)
 				upnp.upnp_enable();
 		}
 

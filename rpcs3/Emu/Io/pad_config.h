@@ -117,6 +117,10 @@ struct cfg_pad final : cfg::node
 	cfg::_bool pressure_intensity_toggle_mode{ this, "Pressure Intensity Toggle Mode", false };
 	cfg::uint<0, 255> pressure_intensity_deadzone{ this, "Pressure Intensity Deadzone", 0 };
 
+	// Big Picture Mode: opens the home menu (like the PS button) or the quick menu of a running game
+	cfg::string bpm_menu_button{ this, "Big Picture Menu Button", "" };
+	cfg::string bpm_quick_menu_button{ this, "Big Picture Quick Menu Button", "" };
+
 	cfg::string analog_limiter_button{ this, "Analog Limiter Button", "" };
 	cfg::_bool analog_limiter_toggle_mode{ this, "Analog Limiter Toggle Mode", false };
 	cfg::uint<0, 200> lstickmultiplier{ this, "Left Stick Multiplier", 100 };

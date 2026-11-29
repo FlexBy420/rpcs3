@@ -19,5 +19,6 @@
         <file>Icons/DualShock_3.svg</file>
         <file>Icons/Skateboard.svg</file>
         <file>Icons/rpcn.png</file>
+        <file>Icons/bpm_logo.png</file>
     </qresource>
 </RCC>

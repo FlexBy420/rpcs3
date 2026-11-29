@@ -183,6 +183,8 @@ protected:
 		pressure_intensity_button,
 		analog_limiter_button,
 		orientation_reset_button,
+		bpm_menu_button,
+		bpm_quick_menu_button,
 
 		button_count
 	};

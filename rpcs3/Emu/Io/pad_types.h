@@ -388,7 +388,9 @@ enum special_button_value
 {
 	pressure_intensity,
 	analog_limiter,
-	orientation_reset
+	orientation_reset,
+	bpm_menu,
+	bpm_quick_menu,
 };
 
 struct Button
@@ -533,6 +535,11 @@ struct Pad
 
 	s32 m_orientation_reset_button_index{-1}; // Special button index. -1 if not set.
 	bool get_orientation_reset_button_active();
+
+	// Big Picture Mode menus. Special button indices, -1 if not set.
+	s32 m_bpm_menu_button_index{-1};
+	s32 m_bpm_quick_menu_button_index{-1};
+	bool is_special_button_pressed(s32 index) const { return index >= 0 && static_cast<usz>(index) < m_buttons.size() && m_buttons[index].m_pressed; }
 
 	u64 m_last_rumble_time_us{0};
 

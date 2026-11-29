@@ -33,7 +33,7 @@ public:
 	s32 AddLddPad();
 	void UnregisterLddPad(u32 handle);
 
-	void open_home_menu();
+	void open_home_menu(bool quick_menu = false);
 
 	std::map<pad_handler, std::shared_ptr<PadHandlerBase>>& get_handlers() { return m_handlers; }
 
@@ -72,6 +72,7 @@ private:
 	u64 m_track_start_press_begin_timestamp = 0;
 	bool m_resume_emulation_flag = false;
 	bool m_ps_button_pressed = false;
+	bool m_quick_menu_button_pressed = false;
 	atomic_t<bool> m_home_menu_open = false;
 
 	mouse_gyro_handler m_mouse_gyro;

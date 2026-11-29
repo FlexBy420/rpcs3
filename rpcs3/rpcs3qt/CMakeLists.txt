@@ -1,5 +1,26 @@
 add_library(rpcs3_ui STATIC
     about_dialog.cpp
+    big_picture/bpm_background.cpp
+    big_picture/bpm_details_page.cpp
+    big_picture/bpm_dialog.cpp
+    big_picture/bpm_game_grid.cpp
+    big_picture/bpm_game_menu.cpp
+    big_picture/bpm_game_library.cpp
+    big_picture/bpm_home_page.cpp
+    big_picture/bpm_input.cpp
+    big_picture/bpm_intro.cpp
+    big_picture/bpm_library_page.cpp
+    big_picture/bpm_list_page.cpp
+    big_picture/bpm_main_page.cpp
+    big_picture/bpm_movie.cpp
+    big_picture/bpm_option_pages.cpp
+    big_picture/bpm_pads.cpp
+    big_picture/bpm_qt_dialogs.cpp
+    big_picture/bpm_rpcn.cpp
+    big_picture/bpm_theme.cpp
+    big_picture/bpm_trophies_page.cpp
+    big_picture/bpm_users.cpp
+    big_picture/bpm_window.cpp
     anaglyph_settings_dialog.cpp
     auto_pause_settings_dialog.cpp
     auto_scroll_label.cpp

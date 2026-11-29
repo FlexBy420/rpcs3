@@ -279,6 +279,11 @@ namespace rsx
 
 		if (presented)
 		{
+			if (info.emu_flip && !info.skip_frame)
+			{
+				presented_guest_frames++;
+			}
+
 			renderer->post_present();
 		}
 

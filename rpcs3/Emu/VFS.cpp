@@ -36,6 +36,11 @@ struct vfs_manager
 	vfs_directory root{};
 };
 
+bool vfs::is_initialized()
+{
+	return g_fxo->is_init<vfs_manager>();
+}
+
 bool vfs::mount(std::string_view vpath, std::string_view path, bool is_dir)
 {
 	if (vpath.empty())

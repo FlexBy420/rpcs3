@@ -12,6 +12,8 @@
 
 #include <thread>
 
+extern atomic_t<bool> g_frontend_big_picture_game;
+
 namespace rsx
 {
 	namespace overlays
@@ -475,8 +477,15 @@ namespace rsx
 					// Search for any useable background picture in the given order
 					game_content_type content_type = game_content_type::background_picture;
 
+					const bool pic1_only = g_frontend_big_picture_game;
+
 					for (game_content_type type : { game_content_type::background_picture, game_content_type::overlay_picture, game_content_type::content_icon })
 					{
+						if (pic1_only && type != game_content_type::background_picture)
+						{
+							break;
+						}
+
 						if (const std::string picture_path = rpcs3::utils::get_game_content_path(type); !picture_path.empty())
 						{
 							content_type = type;
@@ -487,7 +496,7 @@ namespace rsx
 					}
 
 					// Search for an overlay picture in the same dir in case we found a real background picture
-					if (background_image && !background_overlay_image && content_type == game_content_type::background_picture)
+					if (!pic1_only && background_image && !background_overlay_image && content_type == game_content_type::background_picture)
 					{
 						if (const std::string picture_path = rpcs3::utils::get_game_content_path(game_content_type::overlay_picture); !picture_path.empty())
 						{

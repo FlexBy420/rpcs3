@@ -954,6 +954,7 @@ int run_rpcs3(int argc, char** argv)
 
 		gui_app->SetShowGui(!s_no_gui);
 		gui_app->SetUseCliStyle(use_cli_style);
+		gui_app->SetStartBigPicture(parser.isSet(arg_big_picture));
 		gui_app->SetWithCliBoot(parser.isSet(arg_installfw) || parser.isSet(arg_installpkg) || !parser.positionalArguments().isEmpty());
 		gui_app->SetActiveUser(active_user);
 
@@ -1374,13 +1375,7 @@ int run_rpcs3(int argc, char** argv)
 		Emu.Quit(true);
 		return 0;
 	}
-	else if (g_cfg.misc.start_big_picture_mode || parser.isSet(arg_big_picture))
-	{
-		Emu.CallFromMainThread([]()
-		{
-			Emu.BootBigPictureMode();
-		});
-	}
+
 
 	// run event loop (maybe only needed for the gui application)
 	if (gui_application* gui_app = qobject_cast<gui_application*>(app.data()))

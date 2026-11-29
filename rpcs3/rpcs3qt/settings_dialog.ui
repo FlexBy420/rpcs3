@@ -3229,13 +3229,6 @@
                    </widget>
                   </item>
                   <item>
-                   <widget class="QCheckBox" name="startBigPictureModeOnBoot">
-                    <property name="text">
-                     <string>Open Big Picture Mode on boot</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
                    <widget class="QCheckBox" name="useRecursiveScan">
                     <property name="text">
                      <string>Use recursive scan</string>
@@ -4346,6 +4339,13 @@
                   <string>UI Options</string>
                  </property>
                  <layout class="QVBoxLayout" name="gb_gui_options_layout">
+                  <item>
+                   <widget class="QCheckBox" name="startBigPictureModeOnBoot">
+                    <property name="text">
+                     <string>Open Big Picture Mode on boot</string>
+                    </property>
+                   </widget>
+                  </item>
                   <item>
                    <widget class="QCheckBox" name="cb_show_welcome">
                     <property name="text">

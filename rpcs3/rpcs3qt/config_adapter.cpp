@@ -63,6 +63,12 @@ namespace cfg_adapter
 		return get_is_dynamic(::at32(settings_location, type));
 	}
 
+	cfg::type get_type(emu_settings_type type)
+	{
+		const cfg_location& loc = ::at32(settings_location, type);
+		return cfg_adapter::get_cfg(g_cfg, loc.cbegin(), loc.cend()).get_type();
+	}
+
 	std::string get_setting_name(emu_settings_type type)
 	{
 		const cfg_location& loc = ::at32(settings_location, type);

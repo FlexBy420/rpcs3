@@ -1,0 +1,775 @@
+#include "stdafx.h"
+#include "bpm_game_menu.h"
+#include "bpm_trophies_page.h"
+#include "bpm_window.h"
+
+#include "rpcs3qt/emu_settings.h"
+#include "Emu/System.h"
+#include "Emu/IdManager.h"
+#include "Emu/VFS.h"
+#include "Utilities/File.h"
+#include "Emu/emu_callbacks.h"
+#include "Emu/system_config.h"
+#include "Emu/savestate_utils.hpp"
+#include "Emu/Cell/Modules/sceNpTrophy.h"
+
+#include <QCoreApplication>
+#include <QLinearGradient>
+#include <QPainter>
+#include <QPainterPath>
+
+#include <algorithm>
+
+LOG_CHANNEL(gui_log, "GUI");
+
+extern atomic_t<bool> g_user_asked_for_screenshot;
+extern atomic_t<bool> g_user_asked_for_recording;
+
+namespace bpm
+{
+	static QString tr_bpm(const char* text)
+	{
+		return QCoreApplication::translate("bpm", text);
+	}
+
+	static constexpr qreal left_width = 540.0;
+	static constexpr qreal right_width = 660.0;
+	static constexpr qreal entry_height = 60.0;
+	static constexpr qreal entry_gap = 8.0;
+	static constexpr qreal header_height = 52.0;
+	static constexpr qreal panel_padding = 32.0;
+
+	game_menu_page::game_menu_page(window& win, game_ptr game, bool quick_menu)
+		: page(win)
+		, m_game(std::move(game))
+		, m_column(quick_menu ? right_column : left_column)
+	{
+		m_config_changed = g_backup_cfg.to_string() != g_cfg.to_string();
+
+		build_left();
+		build_right();
+
+		for (std::vector<entry>* list : { &m_left, &m_right })
+		{
+			for (entry& e : *list)
+			{
+				if (!e.icon.isEmpty())
+				{
+					e.image = load_ui_image(QStringLiteral("home/256/") + e.icon);
+				}
+			}
+		}
+
+		// Start on the first entry that isn't a header
+		for (column col : { left_column, right_column })
+		{
+			const auto& list = entries(col);
+			usz& sel = m_selected[col];
+
+			while (sel < list.size() && list[sel].header)
+			{
+				sel++;
+			}
+		}
+	}
+
+	void game_menu_page::build_left()
+	{
+		m_left.push_back({ .text = tr_bpm("Resume Game"), .icon = QStringLiteral("play-button-arrowhead.png"), .activate = [this]()
+		{
+			m_window.close_game_menu();
+		}});
+
+		// The trophies of the running game
+		std::string trophy_name;
+		if (auto* current = g_fxo->try_get<current_trophy_name>())
+		{
+			std::lock_guard lock(current->mtx);
+			trophy_name = current->name;
+		}
+
+		// E.g. after a savestate was loaded the game may not have created its trophy context again.
+		// Look for the trophy set of the game that the user has installed.
+		if (trophy_name.empty())
+		{
+			const std::string user_dir = "/dev_hdd0/home/" + Emu.GetUsr() + "/trophy/";
+
+			for (const std::string& tropdir : { Emu.GetDir() + "TROPDIR/", std::string("/dev_bdvd/PS3_GAME/TROPDIR/") })
+			{
+				const std::string path = vfs::get(tropdir);
+
+				if (path.empty() || !trophy_name.empty())
+				{
+					continue;
+				}
+
+				for (const fs::dir_entry& entry : fs::dir(path))
+				{
+					if (entry.is_directory && entry.name != "." && entry.name != ".." && fs::is_file(vfs::get(user_dir + entry.name + "/TROPUSR.DAT")))
+					{
+						trophy_name = entry.name;
+						break;
+					}
+				}
+			}
+		}
+
+		if (!trophy_name.empty())
+		{
+			m_left.push_back({ .text = tr_bpm("Trophies"), .icon = QStringLiteral("trophy-solid.png"), .activate = [this, trophy_name]()
+			{
+				const std::string trophy_dir = "/dev_hdd0/home/" + Emu.GetUsr() + "/trophy/";
+
+				m_window.run_async<std::shared_ptr<trophy_game>>(tr_bpm("Loading trophies..."), [trophy_dir, trophy_name]()
+				{
+					return load_trophy_game(trophy_dir, trophy_name);
+				},
+				[&win = m_window](std::shared_ptr<trophy_game> game)
+				{
+					// This page may be gone already (e.g. the game was closed in the meantime)
+					if (!win.is_game_menu_open())
+					{
+						return;
+					}
+
+					if (!game)
+					{
+						win.show_message(tr_bpm("Trophies"), tr_bpm("The trophies of this game could not be loaded."), true);
+						return;
+					}
+
+					win.push_page(std::make_unique<trophy_list_page>(win, std::move(game)));
+				});
+			}});
+		}
+
+		m_left.push_back({ .text = tr_bpm("Restart Game"), .icon = QStringLiteral("rotate-left-solid.png"), .activate = [this]()
+		{
+			m_window.ask(tr_bpm("Restart Game"), tr_bpm("Restart the game? Unsaved progress will be lost."), tr_bpm("Restart"), [this]()
+			{
+				gui_log.notice("Big Picture Mode: restarting the game from the home menu");
+
+				m_window.relaunch_game([]()
+				{
+					// Keep the game window
+					Emu.SetContinuousMode(true);
+					Emu.Restart(true);
+				}, tr_bpm("Restarting %0").arg(m_game ? m_game->title : QString()));
+			}, true);
+		}});
+
+		m_left.push_back({ .text = tr_bpm("Exit Game"), .icon = QStringLiteral("circle-left-solid.png"), .activate = [this]()
+		{
+			m_window.ask(tr_bpm("Exit Game"), tr_bpm("Exit the game? Unsaved progress will be lost."), tr_bpm("Exit"), [this]()
+			{
+				m_window.exit_game(false);
+			}, true);
+		}, .danger = true });
+
+		m_left.push_back({ .text = tr_bpm("Quit RPCS3"), .icon = QStringLiteral("power-off-solid.png"), .activate = [this]()
+		{
+			m_window.ask(tr_bpm("Quit RPCS3"), tr_bpm("Close the game and quit RPCS3? Unsaved progress will be lost."), tr_bpm("Quit"), [this]()
+			{
+				m_window.quit_from_game();
+			}, true);
+		}, .danger = true });
+	}
+
+	void game_menu_page::setting_changed()
+	{
+		play_ui_sound(ui_sound::cursor);
+
+		// Let the emulator apply the change (performance overlay, volume, ...)
+		if (g_emu_callbacks.update_emu_settings)
+		{
+			g_emu_callbacks.update_emu_settings();
+		}
+
+		m_config_changed = g_backup_cfg.to_string() != g_cfg.to_string();
+	}
+
+	void game_menu_page::build_right()
+	{
+		const auto header = [this](const QString& text)
+		{
+			m_right.push_back({ .text = text, .header = true });
+		};
+
+		const auto toggle = [this](const QString& text, cfg::_bool& node)
+		{
+			m_right.push_back({ .text = text, .activate = [this, &node]() { node.set(!node.get()); setting_changed(); },
+				.change = [this, &node](int) { node.set(!node.get()); setting_changed(); },
+				.checked = [&node]() { return node.get(); } });
+		};
+
+		// Drop-downs cycle through their values with left/right (and confirm)
+		const auto choice = [this](const QString& text, cfg::_base& node)
+		{
+			const auto step = [this, &node](int delta)
+			{
+				const std::vector<std::string> list = node.to_list();
+
+				if (list.empty())
+				{
+					return;
+				}
+
+				const auto it = std::find(list.cbegin(), list.cend(), node.to_string());
+				const int index = it == list.cend() ? 0 : static_cast<int>(it - list.cbegin());
+				const int count = static_cast<int>(list.size());
+
+				if (node.from_string(list[(index + delta + count) % count], true))
+				{
+					setting_changed();
+				}
+			};
+
+			m_right.push_back({ .text = text, .activate = [step]() { step(1); }, .change = step, .value = [this, &node]() -> QString
+			{
+				const std::vector<std::string> list = node.to_list();
+				const std::string current = node.to_string();
+				const auto it = std::find(list.cbegin(), list.cend(), current);
+
+				if (it != list.cend())
+				{
+					if (const auto settings = m_window.get_emu_settings())
+					{
+						return QString::fromStdString(settings->GetLocalizedSetting(&node, static_cast<u32>(it - list.cbegin())));
+					}
+				}
+
+				return QString::fromStdString(current);
+			}});
+		};
+
+		const auto number = [this]<typename T>(const QString& text, T& node, s64 step, QString suffix, QString zero_text)
+		{
+			m_right.push_back({ .text = text, .change = [this, &node, step](int delta)
+			{
+				const s64 value = std::clamp<s64>(static_cast<s64>(node.get()) + delta * step, static_cast<s64>(T::min), static_cast<s64>(T::max));
+
+				if (value != static_cast<s64>(node.get()))
+				{
+					node.set(static_cast<decltype(node.get())>(value));
+					setting_changed();
+				}
+			}, .value = [&node, suffix, zero_text]() -> QString
+			{
+				const s64 value = static_cast<s64>(node.get());
+				return value == 0 && !zero_text.isEmpty() ? zero_text : QString::number(value) + suffix;
+			}});
+		};
+
+		// Quick actions
+		header(tr_bpm("Quick Actions"));
+
+		const bool suspend_mode = g_cfg.savestate.suspend_emu.get();
+
+		m_right.push_back({ .text = suspend_mode ? tr_bpm("Save State and Exit") : tr_bpm("Save State"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this, suspend_mode]()
+		{
+			gui_log.notice("Big Picture Mode: creating a savestate from the home menu (suspend=%d)", suspend_mode);
+
+			if (suspend_mode)
+			{
+				// The game is closed after the state was saved
+				m_window.exit_game(true);
+				return;
+			}
+
+			m_window.relaunch_game([]()
+			{
+				// Save, then continue from the new savestate
+				Emu.after_kill_callback = []() { Emu.Restart(true, false); };
+				Emu.SetContinuousMode(true);
+				Emu.Kill(false, true);
+			}, tr_bpm("Saving %0").arg(m_game ? m_game->title : QString()));
+		}});
+
+		for (u32 save_index = 1; !suspend_mode && save_index <= 4; save_index++)
+		{
+			if (!boot_current_game_savestate(true, save_index))
+			{
+				break;
+			}
+
+			const QString text = save_index == 1 ? tr_bpm("Load Last Savestate") : tr_bpm("Load Savestate %0 (Older)").arg(save_index);
+
+			m_right.push_back({ .text = text, .icon = QStringLiteral("rotate-left-solid.png"), .activate = [this, save_index, text]()
+			{
+				m_window.ask(text, tr_bpm("Load this savestate? Progress since then will be lost."), tr_bpm("Load"), [this, save_index]()
+				{
+					gui_log.notice("Big Picture Mode: loading savestate %d from the home menu", save_index);
+
+					m_window.relaunch_game([save_index]()
+					{
+						boot_current_game_savestate(false, save_index);
+					}, tr_bpm("Loading savestate of %0").arg(m_game ? m_game->title : QString()));
+				}, true);
+			}});
+		}
+
+		m_right.push_back({ .text = tr_bpm("Take Screenshot"), .icon = QStringLiteral("screenshot.png"), .activate = [this]()
+		{
+			// The screenshot is taken from the next frame of the game
+			m_window.close_game_menu([]() { g_user_asked_for_screenshot = true; });
+		}});
+
+		m_right.push_back({ .text = tr_bpm("Start/Stop Recording"), .icon = QStringLiteral("video-camera.png"), .activate = [this]()
+		{
+			m_window.close_game_menu([]() { g_user_asked_for_recording = true; });
+		}});
+
+		// Settings that can be changed while the game runs
+		header(tr_bpm("Performance Overlay"));
+		toggle(tr_bpm("Show Performance Overlay"), g_cfg.video.perf_overlay.enabled);
+		choice(tr_bpm("Detail Level"), g_cfg.video.perf_overlay.level);
+		toggle(tr_bpm("Framerate Graph"), g_cfg.video.perf_overlay.framerate_graph_enabled);
+		toggle(tr_bpm("Frametime Graph"), g_cfg.video.perf_overlay.frametime_graph_enabled);
+		choice(tr_bpm("Position"), g_cfg.video.perf_overlay.position);
+
+		header(tr_bpm("Video"));
+		choice(tr_bpm("Framerate Limit"), g_cfg.video.frame_limit);
+		choice(tr_bpm("VSync"), g_cfg.video.vsync);
+		number(tr_bpm("Resolution Scale"), g_cfg.video.resolution_scale_percent, 25, QStringLiteral("%"), QString());
+		number(tr_bpm("Anisotropic Filter"), g_cfg.video.anisotropic_level_override, 2, QStringLiteral("x"), tr_bpm("Auto"));
+		choice(tr_bpm("Output Scaling"), g_cfg.video.output_scaling);
+		toggle(tr_bpm("Stretch To Display Area"), g_cfg.video.stretch_to_display_area);
+
+		header(tr_bpm("Advanced"));
+		number(tr_bpm("Max CPU Preemptions"), g_cfg.core.max_cpu_preempt_count_per_frame, 1, QString(), tr_bpm("Off"));
+		number(tr_bpm("VBlank Frequency"), g_cfg.video.vblank_rate, 30, QStringLiteral(" Hz"), QString());
+		toggle(tr_bpm("VBlank NTSC Fixup"), g_cfg.video.vblank_ntsc);
+		number(tr_bpm("Preferred SPU Threads"), g_cfg.core.preferred_spu_threads, 1, QString(), tr_bpm("Auto"));
+		choice(tr_bpm("Sleep Timers Accuracy"), g_cfg.core.sleep_timers_accuracy);
+
+		header(tr_bpm("Audio"));
+		number(tr_bpm("Master Volume"), g_cfg.audio.volume, 5, QStringLiteral("%"), QString());
+
+		// Changes only last for this session unless they are saved
+		header(tr_bpm("Changes"));
+
+		m_right.push_back({ .text = tr_bpm("Save Settings for This Game"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
+		{
+			gui_log.notice("Big Picture Mode: saving the settings of the running game");
+			Emulator::SaveSettings(g_cfg.to_string(), Emu.GetTitleID());
+			g_backup_cfg.from_string(g_cfg.to_string());
+
+			if (m_game)
+			{
+				m_game->info->has_custom_config = true;
+			}
+
+			m_config_changed = false;
+			play_ui_sound(ui_sound::ok);
+		}, .enabled = [this]() { return m_config_changed; } });
+
+		m_right.push_back({ .text = tr_bpm("Discard Changes"), .icon = QStringLiteral("circle-left-solid.png"), .activate = [this]()
+		{
+			gui_log.notice("Big Picture Mode: discarding the setting changes of the running game");
+			g_cfg.from_string(g_backup_cfg.to_string());
+			setting_changed();
+		}, .enabled = [this]() { return m_config_changed; }, .danger = true });
+	}
+
+	void game_menu_page::on_enter()
+	{
+		if (!std::exchange(m_entered, true))
+		{
+			play_ui_sound(ui_sound::accept);
+		}
+	}
+
+	void game_menu_page::update(double dt)
+	{
+		for (column col : { left_column, right_column })
+		{
+			m_anim[col] = approach(m_anim[col], col == m_column ? 1.0 : 0.0, dt, 12.0);
+		}
+
+		m_right_scroll = approach(m_right_scroll, m_right_scroll_target, dt, 14.0);
+
+		for (column col : { left_column, right_column })
+		{
+			auto& list = entries(col);
+
+			for (usz i = 0; i < list.size(); i++)
+			{
+				list[i].focus = approach(list[i].focus, (col == m_column && i == m_selected[col]) ? 1.0 : 0.0, dt, 18.0);
+			}
+		}
+	}
+
+	void game_menu_page::move(int delta)
+	{
+		auto& list = entries(m_column);
+		usz& sel = m_selected[m_column];
+
+		if (list.empty())
+		{
+			return;
+		}
+
+		const int count = static_cast<int>(list.size());
+		int index = static_cast<int>(sel);
+
+		for (int i = 0; i < count; i++)
+		{
+			index = (index + delta + count) % count;
+
+			if (!list[index].header)
+			{
+				break;
+			}
+		}
+
+		if (static_cast<usz>(index) != sel)
+		{
+			sel = static_cast<usz>(index);
+			play_ui_sound(ui_sound::cursor);
+		}
+	}
+
+	void game_menu_page::show_column(column col)
+	{
+		if (m_column == col || entries(col).empty())
+		{
+			return;
+		}
+
+		m_column = col;
+		play_ui_sound(ui_sound::accept);
+	}
+
+	void game_menu_page::on_button(button btn, bool /*is_repeat*/)
+	{
+		auto& list = entries(m_column);
+		entry* current = m_selected[m_column] < list.size() ? &list[m_selected[m_column]] : nullptr;
+		const bool can_change = current && current->change && is_enabled(*current);
+
+		switch (btn)
+		{
+		case button::up:
+			move(-1);
+			break;
+		case button::down:
+			move(1);
+			break;
+		case button::left:
+			if (can_change)
+			{
+				current->change(-1);
+			}
+			break;
+		case button::right:
+			if (can_change)
+			{
+				current->change(1);
+			}
+			break;
+		case button::ps:
+			// The button of the open menu closes it, the other one switches over
+			if (m_column == left_column)
+			{
+				play_ui_sound(ui_sound::cancel);
+				m_window.close_game_menu();
+			}
+			else
+			{
+				show_column(left_column);
+			}
+			break;
+		case button::quick_menu:
+			if (m_column == right_column)
+			{
+				play_ui_sound(ui_sound::cancel);
+				m_window.close_game_menu();
+			}
+			else
+			{
+				show_column(right_column);
+			}
+			break;
+		case button::confirm:
+			if (current && current->activate && is_enabled(*current))
+			{
+				if (!current->checked && !current->change)
+				{
+					play_ui_sound(ui_sound::accept);
+				}
+
+				// The action may close this page
+				const auto action = current->activate;
+				action();
+			}
+			else if (current && !is_enabled(*current))
+			{
+				play_ui_sound(ui_sound::error);
+			}
+			break;
+		case button::cancel:
+			play_ui_sound(ui_sound::cancel);
+			m_window.close_game_menu();
+			break;
+		default:
+			break;
+		}
+	}
+
+	std::vector<hint> game_menu_page::hints() const
+	{
+		std::vector<hint> result;
+
+		const auto& list = m_column == left_column ? m_left : m_right;
+		const usz sel = m_selected[m_column];
+
+		if (sel < list.size() && list[sel].change)
+		{
+			result.push_back({ button::left, tr_bpm("Change") });
+		}
+
+		result.push_back({ button::confirm, tr_bpm("Select") });
+		result.push_back({ button::cancel, tr_bpm("Resume") });
+		return result;
+	}
+
+	QPixmap game_menu_page::backdrop() const
+	{
+		// The game itself, as it was when the menu was opened
+		return m_window.game_frame();
+	}
+
+	void game_menu_page::paint_entries(QPainter& p, const QRectF& area, column col, qreal opacity)
+	{
+		const auto& list = entries(col);
+		const bool active_column = col == m_column;
+
+		p.save();
+		p.setClipRect(area.adjusted(-8, 0, 8, 0));
+		p.setOpacity(p.opacity() * opacity);
+
+		const QFont entry_font = make_font(24, QFont::DemiBold);
+		const QFont value_font = make_font(22);
+		const QFont header_font = make_font(18, QFont::Bold, 1.5);
+
+		qreal y = area.top() - (col == right_column ? m_right_scroll : 0.0);
+
+		for (usz i = 0; i < list.size(); i++)
+		{
+			const entry& e = list[i];
+
+			if (e.header)
+			{
+				p.setFont(header_font);
+				p.setPen(colors::text_dim);
+				p.drawText(QRectF(area.left() + 8, y + 14, area.width(), header_height - 14), Qt::AlignLeft | Qt::AlignVCenter, e.text.toUpper());
+				y += header_height;
+				continue;
+			}
+
+			const QRectF rect(area.left(), y, area.width(), entry_height);
+			const bool enabled = is_enabled(e);
+
+			// Only the active column shows its focus
+			const qreal focus = active_column ? e.focus : 0.0;
+
+			p.save();
+			if (!enabled)
+			{
+				p.setOpacity(p.opacity() * 0.45);
+			}
+
+			const QColor fg = draw_button_plate(p, rect, focus, e.danger ? button_style::danger : button_style::normal, 10.0);
+
+			qreal text_left = 22.0;
+
+			if (!e.image.isNull())
+			{
+				const qreal h = 26.0;
+				const qreal w = h * e.image.width() / e.image.height();
+				QImage tinted = e.image.scaled(QSize(64, 64), Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+				{
+					QPainter tp(&tinted);
+					tp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+					tp.fillRect(tinted.rect(), fg);
+				}
+				p.drawImage(QRectF(rect.left() + 22 + (26 - w) / 2, rect.center().y() - h / 2, w, h), tinted);
+				text_left = 66.0;
+			}
+
+			qreal right = rect.right() - 22.0;
+			const qreal cy = rect.center().y();
+
+			if (e.checked)
+			{
+				// Toggle switch
+				const bool on = e.checked();
+				const QRectF track(right - 60, cy - 15, 60, 30);
+				p.setPen(Qt::NoPen);
+				p.setBrush(on ? colors::blueberry : QColor(0x4A, 0x50, 0x70));
+				p.drawRoundedRect(track, 15, 15);
+				p.setBrush(Qt::white);
+				p.drawEllipse(QPointF(on ? track.right() - 15 : track.left() + 15, cy), 11, 11);
+				right -= 60 + 20;
+			}
+			else if (e.value)
+			{
+				// Value between arrows, like a spin box
+				const QString value = e.value();
+				p.setFont(value_font);
+				const qreal value_w = text_width(p, value_font, value);
+				const QColor arrow_color = focus > 0.5 ? fg : QColor(255, 255, 255, 120);
+
+				const QPen chevron(arrow_color, 3.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+				p.setPen(chevron);
+				p.setBrush(Qt::NoBrush);
+				p.drawPolyline(QPolygonF({ QPointF(right - 8, cy - 8), QPointF(right, cy), QPointF(right - 8, cy + 8) }));
+				right -= 22;
+
+				p.setPen(focus > 0.5 ? fg : colors::text);
+				p.drawText(QRectF(right - value_w, rect.top(), value_w + 4, rect.height()), Qt::AlignRight | Qt::AlignVCenter | Qt::TextDontClip, value);
+				right -= value_w + 14;
+
+				p.setPen(chevron);
+				p.drawPolyline(QPolygonF({ QPointF(right, cy - 8), QPointF(right - 8, cy), QPointF(right, cy + 8) }));
+				right -= 24;
+			}
+
+			p.setPen(fg);
+			p.setFont(entry_font);
+			p.drawText(QRectF(rect.left() + text_left, rect.top(), std::max(0.0, right - rect.left() - text_left), rect.height()), Qt::AlignLeft | Qt::AlignVCenter, e.text);
+			p.restore();
+
+			y += entry_height + entry_gap;
+		}
+
+		p.restore();
+	}
+
+	void game_menu_page::paint(QPainter& p, const QSizeF& size)
+	{
+		const qreal t_left = ease_out_cubic(m_anim[left_column]);
+		const qreal t_right = ease_out_cubic(m_anim[right_column]);
+		const qreal bottom = size.height() - metrics::bottom_bar_height;
+
+		p.save();
+		p.setRenderHint(QPainter::Antialiasing, true);
+		p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+		const auto draw_panel_back = [&](const QRectF& panel, bool accent_right)
+		{
+			QLinearGradient gradient(panel.topLeft(), panel.topRight());
+			gradient.setColorAt(0.0, QColor(0x11, 0x15, 0x25, accent_right ? 245 : 225));
+			gradient.setColorAt(1.0, QColor(0x19, 0x1F, 0x36, accent_right ? 225 : 245));
+			p.fillRect(panel, gradient);
+
+			// Accent line in the XMB color on the inner edge
+			p.fillRect(QRectF(accent_right ? panel.right() - 3 : panel.left(), panel.top(), 3, panel.height()), colors::purple);
+		};
+
+		// Left panel: the game
+		if (t_left > 0.001)
+		{
+			const QRectF left_panel(-left_width * (1.0 - t_left), 0, left_width, bottom);
+			draw_panel_back(left_panel, true);
+
+			const qreal inner_left = left_panel.left() + panel_padding;
+			const qreal inner_w = left_width - 2 * panel_padding;
+			qreal y = metrics::top_bar_height + 16.0;
+
+			if (m_game)
+			{
+				const qreal icon_w = std::min(inner_w, icon_max_width);
+				const QRectF icon_rect(inner_left + (inner_w - icon_w) / 2.0, y, icon_w, icon_w * icon_max_height / icon_max_width);
+				p.save();
+				QPainterPath clip;
+				clip.addRoundedRect(icon_rect, 10, 10);
+				p.setClipPath(clip);
+				m_window.draw_game_icon(p, icon_rect, m_game, false);
+				p.restore();
+				y = icon_rect.bottom() + 20.0;
+
+				// Two lines at most, so the title doesn't run into the serial
+				const QFont title_font = make_font(30, QFont::DemiBold);
+				p.setFont(title_font);
+				p.setPen(colors::text);
+				p.save();
+				p.setClipRect(QRectF(inner_left - 4, y, inner_w + 8, 80), Qt::IntersectClip);
+				p.drawText(QRectF(inner_left, y, inner_w, 80), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_game->title);
+				p.restore();
+				y += 84.0;
+
+				p.setFont(make_font(20, QFont::Normal, 0.5));
+				p.setPen(colors::text_dim);
+				p.drawText(QRectF(inner_left, y, inner_w, 28), Qt::AlignLeft | Qt::AlignVCenter, m_game->serial);
+		}
+
+		// "Paused" pill next to the serial
+		{
+			const QString text = (Emu.IsPaused() ? tr_bpm("Paused") : tr_bpm("Running")).toUpper();
+			const QFont font = make_font(16, QFont::Bold, 1.5);
+			const qreal w = text_width(p, font, text) + 32.0;
+			const QRectF pill(left_panel.right() - panel_padding - w, y - 2, w, 32.0);
+			p.setPen(Qt::NoPen);
+			p.setBrush(colors::deep_purple);
+			p.drawRoundedRect(pill, 16.0, 16.0);
+			p.setFont(font);
+			p.setPen(colors::text);
+			p.drawText(pill, Qt::AlignCenter, text);
+		}
+
+		y += 56.0;
+		paint_entries(p, QRectF(inner_left, y, inner_w, bottom - y - 16), left_column, 1.0);
+		}
+
+		// Right panel: quick menu
+		if (t_right > 0.001)
+		{
+			const QRectF right_panel(size.width() - right_width * t_right, 0, right_width, bottom);
+			draw_panel_back(right_panel, false);
+
+			const qreal right_inner_left = right_panel.left() + panel_padding;
+			const qreal right_inner_w = right_width - 2 * panel_padding;
+
+			p.setFont(make_font(30, QFont::DemiBold));
+			p.setPen(colors::text);
+			p.drawText(QRectF(right_inner_left, metrics::top_bar_height, right_inner_w, 50), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Quick Menu"));
+
+			const QRectF list_area(right_inner_left, metrics::top_bar_height + 56, right_inner_w, bottom - metrics::top_bar_height - 56 - 12);
+
+			// Keep the selected entry of the right column visible
+			{
+				qreal top = 0.0;
+				qreal selected_top = 0.0;
+
+				for (usz i = 0; i < m_right.size(); i++)
+				{
+					if (i == m_selected[right_column])
+					{
+						selected_top = top;
+					}
+
+					top += m_right[i].header ? header_height : entry_height + entry_gap;
+				}
+
+				const qreal total = top;
+				const qreal visible = list_area.height();
+				qreal target = m_right_scroll_target;
+
+				if (selected_top - target < header_height)
+				{
+					target = selected_top - header_height;
+				}
+				else if (selected_top + entry_height - target > visible - 20)
+				{
+					target = selected_top + entry_height - visible + 20;
+				}
+
+				m_right_scroll_target = std::clamp(target, 0.0, std::max(0.0, total - visible));
+		}
+
+		paint_entries(p, list_area, right_column, 1.0);
+		}
+
+		p.restore();
+	}
+}

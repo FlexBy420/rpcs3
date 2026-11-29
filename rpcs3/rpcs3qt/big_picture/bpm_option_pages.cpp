@@ -1,0 +1,1966 @@
+#include "stdafx.h"
+#include "bpm_option_pages.h"
+#include "bpm_list_page.h"
+#include "bpm_rpcn.h"
+#include "bpm_settings.h"
+#include "bpm_window.h"
+
+#include "rpcs3qt/config_adapter.h"
+#include "rpcs3qt/config_database.h"
+#include "rpcs3qt/content_integrity.h"
+#include "rpcs3qt/downloader.h"
+#include "rpcs3qt/game_compatibility.h"
+#include "rpcs3qt/emu_settings.h"
+#include "rpcs3qt/game_list_actions.h"
+#include "rpcs3qt/game_list_frame.h"
+#include "rpcs3qt/gui_settings.h"
+#include "rpcs3qt/persistent_settings.h"
+#include "rpcs3qt/tooltips.h"
+#include "Emu/Audio/audio_device_enumerator.h"
+#include "Emu/emu_callbacks.h"
+#include "Emu/System.h"
+#include "Emu/system_config.h"
+#include "Emu/system_utils.hpp"
+#include "Utilities/bin_patch.h"
+#include "Utilities/File.h"
+#include "Crypto/utils.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QGuiApplication>
+#include <QScreen>
+
+#include <cmath>
+#include <sstream>
+
+LOG_CHANNEL(gui_log, "GUI");
+
+namespace bpm
+{
+	static QString tr_bpm(const char* text)
+	{
+		return QCoreApplication::translate("bpm", text);
+	}
+
+	static int wrap(int value, int count)
+	{
+		return count <= 0 ? 0 : ((value % count) + count) % count;
+	}
+
+	// Emulator settings
+	namespace
+	{
+		enum class section
+		{
+			cpu,
+			gpu,
+			audio,
+			io,
+			system,
+			network,
+			advanced,
+			emulator,
+			gui,
+			debug,
+			count
+		};
+
+		struct setting_desc
+		{
+			section sec;
+			emu_settings_type type;
+			const char* group;
+			const char* label;
+			QString tooltip;
+		};
+
+		QString tr_dialog(const char* text)
+		{
+			return QCoreApplication::translate("settings_dialog", text);
+		}
+
+		QString section_name(section sec)
+		{
+			switch (sec)
+			{
+			case section::cpu: return QCoreApplication::translate("settings_dialog", "CPU");
+			case section::gpu: return QCoreApplication::translate("settings_dialog", "GPU");
+			case section::audio: return QCoreApplication::translate("settings_dialog", "Audio");
+			case section::io: return QCoreApplication::translate("settings_dialog", "I/O");
+			case section::system: return QCoreApplication::translate("settings_dialog", "System");
+			case section::network: return QCoreApplication::translate("settings_dialog", "Network");
+			case section::advanced: return QCoreApplication::translate("settings_dialog", "Advanced");
+			case section::emulator: return QCoreApplication::translate("settings_dialog", "Emulator");
+			case section::gui: return QCoreApplication::translate("settings_dialog", "GUI");
+			case section::debug: return QCoreApplication::translate("settings_dialog", "Debug");
+			case section::count: break;
+			}
+			return {};
+		}
+
+		QString section_description(section sec)
+		{
+			switch (sec)
+			{
+			case section::cpu: return tr_bpm("PPU and SPU decoders, SPU threads and accuracy options.");
+			case section::gpu: return tr_bpm("Renderer, resolution, scaling, frame limit and other graphics options.");
+			case section::audio: return tr_bpm("Audio backend, device, buffering and volume.");
+			case section::io: return tr_bpm("Keyboard, mouse, camera, music and emulated controllers.");
+			case section::system: return tr_bpm("Console language, region, date and time format and storage options.");
+			case section::network: return tr_bpm("Network and PSN status, DNS and UPNP.");
+			case section::advanced: return tr_bpm("Accuracy and timing options. Only change these if you know what you are doing.");
+			case section::emulator: return tr_bpm("Performance overlay, hints, popups and compilation threads.");
+			case section::gui: return tr_bpm("Options of the RPCS3 interface, like starting RPCS3 in Big Picture Mode.");
+			case section::debug: return tr_bpm("Debugging options for developers.");
+			case section::count: break;
+			}
+			return {};
+		}
+
+		const std::vector<setting_desc>& setting_table()
+		{
+			static const Tooltips t;
+			static const std::vector<setting_desc> table =
+			{
+				{ section::cpu, emu_settings_type::PPUDecoder, "", "PPU Decoder", t.settings.ppu__static + "\n\n" + t.settings.ppu_llvm },
+				{ section::cpu, emu_settings_type::SPUDecoder, "", "SPU Decoder", t.settings.spu__static + "\n\n" + t.settings.spu_dynamic + "\n\n" + t.settings.spu_asmjit + "\n\n" + t.settings.spu_llvm },
+				{ section::cpu, emu_settings_type::XFloatAccuracy, "", "SPU XFloat Accuracy", t.settings.xfloat },
+				{ section::cpu, emu_settings_type::SPUBlockSize, "", "SPU Block Size", t.settings.spu_block_size },
+				{ section::cpu, emu_settings_type::MaxPreemptCount, "", "Max Power Saving CPU-preemptions", t.settings.max_cpu_preempt },
+				{ section::cpu, emu_settings_type::PreferredSPUThreads, "", "Preferred SPU Threads", t.settings.preferred_spu_threads },
+				{ section::cpu, emu_settings_type::ThreadSchedulerMode, "", "Thread Scheduler", t.settings.enable_thread_scheduler },
+				{ section::gpu, emu_settings_type::Renderer, "", "Renderer", t.settings.renderer },
+				{ section::gpu, emu_settings_type::VulkanAdapter, "", "Graphics Device", t.settings.graphics_adapter },
+				{ section::gpu, emu_settings_type::AspectRatio, "", "Aspect Ratio", t.settings.aspect_ratio },
+				{ section::gpu, emu_settings_type::FrameLimit, "", "Framelimit", t.settings.frame_limit },
+				{ section::gpu, emu_settings_type::AnisotropicFilterOverride, "", "Anisotropic Filter", t.settings.anisotropic_filter },
+				{ section::gpu, emu_settings_type::MSAA, "", "Anti-Aliasing (MSAA)", t.settings.anti_aliasing },
+				{ section::gpu, emu_settings_type::PreciseZCULL, "", "ZCULL Accuracy", t.settings.zcull_operation_mode },
+				{ section::gpu, emu_settings_type::ShaderPrecisionQuality, "", "Shader Quality", t.settings.shader_precision },
+				{ section::gpu, emu_settings_type::VSync, "", "Vsync", t.settings.vsync },
+				{ section::gpu, emu_settings_type::StereoRenderEnabled, "3D", "Enable 3D Support", t.settings.stereo_render_mode },
+				{ section::gpu, emu_settings_type::StereoRenderMode, "3D", "3D", t.settings.stereo_render_mode },
+				{ section::gpu, emu_settings_type::ScreenSize, "3D", "Screen Size (Inch)", t.settings.stereo_render_mode },
+				{ section::gpu, emu_settings_type::OpenXRRenderMode, "", "VR Headset (OpenXR)", t.settings.openxr_render_mode },
+				{ section::gpu, emu_settings_type::Resolution, "", "Default Resolution", t.settings.resolution },
+				{ section::gpu, emu_settings_type::ResolutionScale, "", "Resolution Scale (Disable Strict Mode)", t.settings.resolution_scale },
+				{ section::gpu, emu_settings_type::MinimumScalableDimension, "", "Resolution Scale Threshold", t.settings.minimum_scalable_dimension },
+				{ section::gpu, emu_settings_type::OutputScalingMode, "Output Scaling", "Output Scaling", t.settings.output_scaling_mode },
+				{ section::gpu, emu_settings_type::FsrSharpeningStrength, "Output Scaling", "RCAS Sharpening Strength", t.settings.fsr_rcas_strength },
+				{ section::gpu, emu_settings_type::ShaderMode, "", "Shader Mode", t.settings.legacy_shader_recompiler + "\n\n" + t.settings.async_shader_recompiler + "\n\n" + t.settings.async_with_shader_interpreter + "\n\n" + t.settings.shader_interpreter_only },
+				{ section::gpu, emu_settings_type::WriteColorBuffers, "Additional Settings", "Write Color Buffers", t.settings.dump_color },
+				{ section::gpu, emu_settings_type::StrictRenderingMode, "Additional Settings", "Strict Rendering Mode", t.settings.strict_rendering_mode },
+				{ section::gpu, emu_settings_type::StretchToDisplayArea, "Additional Settings", "Stretch To Display Area", t.settings.stretch_to_display_area },
+				{ section::gpu, emu_settings_type::MultithreadedRSX, "Additional Settings", "Multithreaded RSX", t.settings.multithreaded_rsx },
+				{ section::gpu, emu_settings_type::VulkanAsyncTextureUploads, "Additional Settings", "Asynchronous Texture Streaming", t.settings.async_texture_streaming },
+				{ section::audio, emu_settings_type::AudioRenderer, "", "Audio Out", t.settings.audio_out },
+				{ section::audio, emu_settings_type::AudioDevice, "", "Audio Device", t.settings.audio_device },
+				{ section::audio, emu_settings_type::AudioFormat, "", "Audio Format", t.settings.audio_format },
+				{ section::audio, emu_settings_type::ConvertTo16Bit, "Audio Settings", "Convert to 16-bit", t.settings.convert },
+				{ section::audio, emu_settings_type::DumpToFile, "Audio Settings", "Dump to File", t.settings.audio_dump },
+				{ section::audio, emu_settings_type::AudioChannelLayout, "", "Audio Output Format", t.settings.audio_channel_layout },
+				{ section::audio, emu_settings_type::AudioProvider, "", "Audio Provider", t.settings.audio_provider },
+				{ section::audio, emu_settings_type::AudioAvport, "", "RSXAudio Avport", t.settings.audio_avport },
+				{ section::audio, emu_settings_type::MusicHandler, "", "Music Handler", t.settings.music_handler },
+				{ section::audio, emu_settings_type::MasterVolume, "", "Volume", QString() },
+				{ section::audio, emu_settings_type::EnableBuffering, "Buffering", "Enable Buffering", t.settings.enable_buffering },
+				{ section::audio, emu_settings_type::AudioBufferDuration, "Buffering", "Audio Buffer Duration", QString() },
+				{ section::audio, emu_settings_type::EnableTimeStretching, "Buffering", "Enable Time Stretching", t.settings.enable_time_stretching },
+				{ section::audio, emu_settings_type::TimeStretchingThreshold, "Buffering", "Time Stretching Threshold", QString() },
+				{ section::audio, emu_settings_type::MicrophoneType, "", "Microphone Settings", t.settings.microphone },
+				{ section::io, emu_settings_type::GHLtar, "", "Guitar Hero Live Emulated Guitar", t.settings.ghltar },
+				{ section::io, emu_settings_type::USIO, "", "USIO Emulated Mode", t.settings.usio },
+				{ section::io, emu_settings_type::Move, "", "Move Handler", t.settings.move },
+				{ section::io, emu_settings_type::Turntable, "", "DJ Hero Emulated Turntable", t.settings.turntable },
+				{ section::io, emu_settings_type::MouseHandler, "", "Mouse Handler", t.settings.mouse_handler },
+				{ section::io, emu_settings_type::Buzz, "", "Buzz! Emulated Controller", t.settings.buzz },
+				{ section::io, emu_settings_type::KeyboardHandler, "", "Keyboard Handler", t.settings.keyboard_handler },
+				{ section::io, emu_settings_type::PadHandlerMode, "", "Pad Handler Mode", t.settings.pad_mode },
+				{ section::io, emu_settings_type::CameraType, "", "Camera Input", t.settings.camera_type },
+				{ section::io, emu_settings_type::CameraFlip, "", "Camera Flip", t.settings.camera_flip },
+				{ section::io, emu_settings_type::Camera, "", "Camera Handler", t.settings.camera },
+				{ section::io, emu_settings_type::BackgroundInput, "Additional Settings", "Enable Background Input", t.settings.background_input },
+				{ section::io, emu_settings_type::MouseBasedGyro, "Additional Settings", "Enable Mouse-based Gyro", t.settings.mouse_based_gyro },
+				{ section::io, emu_settings_type::PadConnection, "Additional Settings", "Keep Pads Connected", t.settings.pad_connection },
+				{ section::io, emu_settings_type::LockOvlIptToP1, "Additional Settings", "Lock Overlay Input To Player One", t.settings.lock_overlay_input_to_player_one },
+				{ section::io, emu_settings_type::ShowMoveCursor, "Additional Settings", "Show PS Move Cursor", t.settings.show_move_cursor },
+				{ section::system, emu_settings_type::Language, "", "Console Language", t.settings.system_language },
+				{ section::system, emu_settings_type::LicenseArea, "", "Console Region", t.settings.license_area },
+				{ section::system, emu_settings_type::EnterButtonAssignment, "Enter Button Assignment", "Enter Button Assignment", t.settings.enter_button_assignment },
+				{ section::system, emu_settings_type::LimitCacheSize, "Disk Cache", "Clear cache automatically", t.settings.limit_cache_size },
+				{ section::system, emu_settings_type::MaximumCacheSize, "Disk Cache", "Maximum size", t.settings.limit_cache_size },
+				{ section::system, emu_settings_type::KeyboardType, "", "Keyboard Type", t.settings.keyboard_type },
+				{ section::system, emu_settings_type::DateFormat, "", "Date Format", t.settings.date_format },
+				{ section::system, emu_settings_type::TimeFormat, "", "Time Format", t.settings.time_format },
+				{ section::system, emu_settings_type::ConsoleTimeOffset, "", "Console Time", t.settings.console_time_offset },
+				{ section::system, emu_settings_type::EnableHostRoot, "Homebrew", "Enable /host_root/", t.settings.enable_host_root },
+				{ section::system, emu_settings_type::EmptyHdd0Tmp, "Homebrew", "Empty /dev_hdd0/tmp/", t.settings.empty_hdd0_tmp },
+				{ section::system, emu_settings_type::HDDModelName, "", "HDD Model Name", t.settings.hdd_model },
+				{ section::system, emu_settings_type::HDDSerialNumber, "", "HDD Serial Number", t.settings.hdd_serial },
+				{ section::network, emu_settings_type::InternetStatus, "Network Configuration", "Network Status", t.settings.net_status },
+				{ section::network, emu_settings_type::DNSAddress, "Network Configuration", "DNS", t.settings.dns },
+				{ section::network, emu_settings_type::IpSwapList, "Network Configuration", "IP/Hosts switches", t.settings.dns_swap },
+				{ section::network, emu_settings_type::BindAddress, "Network Configuration", "Bind address", t.settings.bind },
+				{ section::network, emu_settings_type::EnableUpnp, "Network Configuration", "Enable UPNP", t.settings.enable_upnp },
+				{ section::network, emu_settings_type::DeriveMacFromPsid, "Network Configuration", "Derive ethernet address from PSID", t.settings.derive_mac_from_psid },
+				{ section::network, emu_settings_type::PSNStatus, "PSN Configuration", "PSN Status", t.settings.psn_status },
+				{ section::network, emu_settings_type::EnableClans, "PSN Configuration", "Enable Clans", t.settings.enable_clans },
+				{ section::advanced, emu_settings_type::AccuratePPUVEST, "Core", "Accurate PPU Vector Estimates", t.settings.accurate_ppuvest },
+				{ section::advanced, emu_settings_type::AccurateRSXAccess, "Core", "Accurate RSX Reservation Access", t.settings.accurate_rsx_access },
+				{ section::advanced, emu_settings_type::AccurateSpuDMA, "Core", "Accurate SPU DMA", t.settings.accurate_spu_dma },
+				{ section::advanced, emu_settings_type::AccurateSpuReservations, "Core", "Accurate SPU Reservations", t.settings.accurate_spu_reservations },
+				{ section::advanced, emu_settings_type::SPUMmioDelay, "Core", "SPU MMIO Delay", t.settings.spu_mmio_delay },
+				{ section::advanced, emu_settings_type::DebugConsoleMode, "Core", "Debug Console Mode", t.settings.debug_console_mode },
+				{ section::advanced, emu_settings_type::MFCCommandsShuffling, "Core", "Delay Each Odd MFC Command", t.settings.mfc_delay_command },
+				{ section::advanced, emu_settings_type::DisableSpinOptimization, "Core", "Disable SPU GETLLAR Spin Optimization", t.settings.disable_spin_optimization },
+				{ section::advanced, emu_settings_type::EmulateHddSpeed, "Core", "Emulate HDD Read Speed", t.settings.emulate_hdd_speed },
+				{ section::advanced, emu_settings_type::EmulateBdvdSpeed, "Core", "Emulate BD-ROM Read Speed", t.settings.emulate_bdvd_speed },
+				{ section::advanced, emu_settings_type::SPULoopDetection, "Core", "Enable SPU Loop Detection", t.settings.spu_loop_detection },
+				{ section::advanced, emu_settings_type::PPUReservationPriorityOverSPUs, "Core", "PPU Reservation Priority", t.settings.ppu_reservation_priority },
+				{ section::advanced, emu_settings_type::LLVMPrecompilation, "Core", "PPU/SPU LLVM Precompilation", t.settings.llvm_precompilation },
+				{ section::advanced, emu_settings_type::SilenceAllLogs, "Core", "Silence All Logs", t.settings.silence_all_logs },
+				{ section::advanced, emu_settings_type::SuspendEmulationSavestateMode, "Savestates", "Anti-Cheat Savestates Mode", t.settings.anti_cheat_savestates },
+				{ section::advanced, emu_settings_type::CompatibleEmulationSavestateMode, "Savestates", "SPU Compatible Savestates Mode", t.settings.compatible_savestates },
+				{ section::advanced, emu_settings_type::SleepTimersAccuracy, "", "Sleep Timers Accuracy", t.settings.sleep_timers_accuracy },
+				{ section::advanced, emu_settings_type::MaxSPURSThreads, "", "Maximum Number of SPURS Threads", t.settings.max_spurs_threads },
+				{ section::advanced, emu_settings_type::PPUEventWakeUpDelay, "", "PPU Event Wake-Up Delay", t.settings.ppu_event_wake_up_delay },
+				{ section::advanced, emu_settings_type::ClocksScale, "", "Clocks Scale", t.settings.clocks_scale },
+				{ section::advanced, emu_settings_type::AllowHostGPULabels, "GPU", "Allow Host GPU Labels (Experimental)", t.settings.allow_host_labels },
+				{ section::advanced, emu_settings_type::DisableBlitEngineScaling, "GPU", "Disable Blit Engine Upscaling", t.settings.blit_engine_scaling },
+				{ section::advanced, emu_settings_type::DisableMSLFastMath, "GPU", "Disable MSL Fast Math", t.settings.disable_msl_fast_math },
+				{ section::advanced, emu_settings_type::DisableVertexCache, "GPU", "Disable Vertex Cache", t.settings.disable_vertex_cache },
+				{ section::advanced, emu_settings_type::EmulateDepthCompare, "GPU", "Emulate Special Depth Comparison", t.settings.emulate_depth_compare },
+				{ section::advanced, emu_settings_type::ForceHwMSAAResolve, "GPU", "Force Hardware MSAA Resolve", t.settings.force_hw_MSAA },
+				{ section::advanced, emu_settings_type::HandleRSXTiledMemory, "GPU", "Handle RSX Memory Tiling", t.settings.handle_tiled_memory },
+				{ section::advanced, emu_settings_type::ReadDepthBuffer, "GPU", "Read Depth Buffer", t.settings.read_depth },
+				{ section::advanced, emu_settings_type::ReadColorBuffers, "GPU", "Read Color Buffers", t.settings.read_color },
+				{ section::advanced, emu_settings_type::UseReBAR, "GPU", "Use Re-BAR memory for GPU uploads", t.settings.use_ReBAR },
+				{ section::advanced, emu_settings_type::WriteDepthBuffer, "GPU", "Write Depth Buffer", t.settings.dump_depth },
+				{ section::advanced, emu_settings_type::FIFOAccuracy, "", "RSX FIFO Accuracy", t.settings.rsx_fifo_accuracy },
+				{ section::advanced, emu_settings_type::ExclusiveFullscreenMode, "", "Exclusive Fullscreen Mode", t.settings.exclusive_fullscreen_mode },
+				{ section::advanced, emu_settings_type::DriverWakeUpDelay, "", "Driver Wake-Up Delay", t.settings.wake_up_delay },
+				{ section::advanced, emu_settings_type::VBlankRate, "", "VBlank Frequency", t.settings.vblank_rate },
+				{ section::emulator, emu_settings_type::EnableGamemode, "Emulator Settings", "Enable GameMode", t.settings.enable_gamemode },
+				{ section::emulator, emu_settings_type::ExitRPCS3OnFinish, "Emulator Settings", "Exit RPCS3 when process finishes", t.settings.exit_on_stop },
+				{ section::emulator, emu_settings_type::StartSavestatePaused, "Emulator Settings", "Pause emulation after loading savestates", t.settings.paused_savestates },
+				{ section::emulator, emu_settings_type::PauseDuringHomeMenu, "Emulator Settings", "Pause emulation during home menu", t.settings.pause_during_home_menu },
+				{ section::emulator, emu_settings_type::PauseOnFocusLoss, "Emulator Settings", "Pause emulation on RPCS3 focus loss", t.settings.pause_on_focus_loss },
+				{ section::emulator, emu_settings_type::PreventDisplaySleep, "Emulator Settings", "Prevent display sleep while running games", t.settings.prevent_display_sleep },
+				{ section::emulator, emu_settings_type::StartGameFullscreen, "Emulator Settings", "Start games in fullscreen mode", t.settings.start_game_fullscreen },
+				{ section::emulator, emu_settings_type::UseRecursiveScan, "Emulator Settings", "Use recursive scan", t.settings.use_recursive_scan },
+				{ section::emulator, emu_settings_type::PlayMusicDuringBoot, "Overlay Settings", "Play music during boot sequence", t.settings.play_music_during_boot },
+				{ section::emulator, emu_settings_type::RecordWithOverlays, "Overlay Settings", "Record and screenshot with overlays", t.settings.record_with_overlays },
+				{ section::emulator, emu_settings_type::ShowAnalogLimiterToggleHint, "Overlay Settings", "Show analog limiter toggle hint", t.settings.show_analog_limiter_toggle_hint },
+				{ section::emulator, emu_settings_type::ShowAutosaveAutoloadHint, "Overlay Settings", "Show autosave/autoload hint", t.settings.show_autosave_autoload_hint },
+				{ section::emulator, emu_settings_type::ShowCaptureHints, "Overlay Settings", "Show capture hints", t.settings.show_capture_hints },
+				{ section::emulator, emu_settings_type::ShowFatalErrorHints, "Overlay Settings", "Show fatal error hints", t.settings.show_fatal_error_hints },
+				{ section::emulator, emu_settings_type::ShowMouseAndKeyboardToggleHint, "Overlay Settings", "Show mouse and keyboard toggle hint", t.settings.show_mouse_and_keyboard_toggle_hint },
+				{ section::emulator, emu_settings_type::ShowRpcnPopups, "Overlay Settings", "Show netplay popups", t.settings.show_rpcn_popups },
+				{ section::emulator, emu_settings_type::ShowPressureIntensityToggleHint, "Overlay Settings", "Show pressure intensity toggle hint", t.settings.show_pressure_intensity_toggle_hint },
+				{ section::emulator, emu_settings_type::ShowPPUCompilationHint, "Overlay Settings", "Show PPU compilation hint", t.settings.show_ppu_compilation_hint },
+				{ section::emulator, emu_settings_type::ShowShaderCompilationHint, "Overlay Settings", "Show shader compilation hint", t.settings.show_shader_compilation_hint },
+				{ section::emulator, emu_settings_type::ShowTrophyPopups, "Overlay Settings", "Show trophy popups", t.settings.show_trophy_popups },
+				{ section::emulator, emu_settings_type::UseQtOsk, "Overlay Settings", "Use Qt On-Screen-Keyboard", t.settings.use_qt_osk },
+				{ section::emulator, emu_settings_type::MaxLLVMThreads, "", "Max LLVM Compile Threads", t.settings.max_llvm_threads },
+				{ section::emulator, emu_settings_type::ShaderCompilerNumThreads, "", "Max Shader Compile Threads", t.settings.shader_compiler_threads },
+				{ section::emulator, emu_settings_type::ShaderLoadBgEnabled, "Shader Loading Screen", "Allow custom background", t.settings.shader_load_bg_enabled },
+				{ section::emulator, emu_settings_type::ShaderLoadBgDarkening, "Shader Loading Screen", "Background darkening", t.settings.shader_load_bg_darkening },
+				{ section::emulator, emu_settings_type::ShaderLoadBgBlur, "Shader Loading Screen", "Background blur", t.settings.shader_load_bg_blur },
+				{ section::emulator, emu_settings_type::PerfOverlayEnabled, "Performance Overlay", "Enable performance overlay", t.settings.perf_overlay_enabled },
+				{ section::emulator, emu_settings_type::PerfOverlayFramerateGraphEnabled, "Performance Overlay", "Show framerate graph", t.settings.perf_overlay_framerate_graph_enabled },
+				{ section::emulator, emu_settings_type::PerfOverlayFrametimeGraphEnabled, "Performance Overlay", "Show frametime graph", t.settings.perf_overlay_frametime_graph_enabled },
+				{ section::emulator, emu_settings_type::PerfOverlayDetailLevel, "Performance Overlay", "Detail Level", t.settings.perf_overlay_detail_level },
+				{ section::emulator, emu_settings_type::PerfOverlayPosition, "Performance Overlay", "Position", t.settings.perf_overlay_position },
+				{ section::emulator, emu_settings_type::PerfOverlayCenterX, "Performance Overlay", "Centered (horizontal)", t.settings.perf_overlay_center_x },
+				{ section::emulator, emu_settings_type::PerfOverlayMarginX, "Performance Overlay", "Horizontal Margin", t.settings.perf_overlay_margin_x },
+				{ section::emulator, emu_settings_type::PerfOverlayCenterY, "Performance Overlay", "Centered (vertical)", t.settings.perf_overlay_center_y },
+				{ section::emulator, emu_settings_type::PerfOverlayMarginY, "Performance Overlay", "Vertical Margin", t.settings.perf_overlay_margin_y },
+				{ section::emulator, emu_settings_type::PerfOverlayUseWindowSpace, "Performance Overlay", "Use Window Space", t.settings.perf_overlay_use_window_space },
+				{ section::emulator, emu_settings_type::PerfOverlayUpdateInterval, "Performance Overlay", "Update Interval", QString() },
+				{ section::emulator, emu_settings_type::PerfOverlayFontSize, "Performance Overlay", "Font Size", QString() },
+				{ section::emulator, emu_settings_type::PerfOverlayOpacity, "Performance Overlay", "Opacity", QString() },
+				{ section::emulator, emu_settings_type::PerfOverlayFramerateDatapoints, "Performance Overlay", "Framerate datapoints", QString() },
+				{ section::emulator, emu_settings_type::PerfOverlayFrametimeDatapoints, "Performance Overlay", "Frametime datapoints", QString() },
+				{ section::gui, emu_settings_type::StartBigPictureModeOnBoot, "UI Options", "Open Big Picture Mode on boot", t.settings.start_big_picture_mode_on_boot },
+				{ section::debug, emu_settings_type::DebugOutput, "GPU", "Debug Output", t.settings.debug_output },
+				{ section::debug, emu_settings_type::DebugOverlay, "GPU", "Debug Overlay", t.settings.debug_overlay },
+				{ section::debug, emu_settings_type::DisableAsyncHostMM, "GPU", "Disable Asynchronous Memory Manager", t.settings.disable_async_host_mm },
+				{ section::debug, emu_settings_type::DisableFIFOReordering, "GPU", "Disable FIFO Reordering", t.settings.disable_fifo_reordering },
+				{ section::debug, emu_settings_type::DisableHWBlending, "GPU", "Disable Hardware Blending", t.settings.disable_hw_blending },
+				{ section::debug, emu_settings_type::DisableHWTexelRemapping, "GPU", "Disable Hardware ColorSpace Remapping", t.settings.disable_hw_texel_remapping },
+				{ section::debug, emu_settings_type::DisableOnDiskShaderCache, "GPU", "Disable On-Disk Shader Cache", t.settings.disable_on_disk_shader_cache },
+				{ section::debug, emu_settings_type::DisableVideoOutput, "GPU", "Disable Video Output", t.settings.disable_video_output },
+				{ section::debug, emu_settings_type::DisableVulkanMemAllocator, "GPU", "Disable Vulkan Memory Allocator", t.settings.disable_vulkan_mem_allocator },
+				{ section::debug, emu_settings_type::DisableOcclusionQueries, "GPU", "Disable ZCull Occlusion Queries", t.settings.disable_occlusion_queries },
+				{ section::debug, emu_settings_type::ForceCPUBlitEmulation, "GPU", "Force CPU Blit Emulation", t.settings.force_cpu_blit_emulation },
+				{ section::debug, emu_settings_type::GPUTextureScaling, "GPU", "Force GPU Texture Scaling", t.settings.gpu_texture_scaling },
+				{ section::debug, emu_settings_type::LogShaderPrograms, "GPU", "Log Shader Programs", t.settings.log_shader_programs },
+				{ section::debug, emu_settings_type::RenderdocCompatibility, "GPU", "Renderdoc Compatibility Mode", t.settings.renderdoc_compatibility },
+				{ section::debug, emu_settings_type::RenderNativeInterface, "GPU", "Render Native User Interface", t.settings.render_native_interface },
+				{ section::debug, emu_settings_type::StrictTextureFlushing, "GPU", "Strict Texture Flushing", t.settings.strict_texture_flushing },
+				{ section::debug, emu_settings_type::ForceHighpZ, "GPU", "Use High Precision Z-Buffer", t.settings.force_high_pz },
+				{ section::debug, emu_settings_type::StartOnBoot, "Core", "Automatically start games after boot", t.settings.start_on_boot },
+				{ section::debug, emu_settings_type::PerformanceReport, "Core", "Enable performance report", t.settings.enable_performance_report },
+				{ section::debug, emu_settings_type::EnabledSPUEventsBusyLoop, "Core", "Enable SPU Events Busy Loop", t.settings.enable_spu_events_busy_loop },
+				{ section::debug, emu_settings_type::HookStaticFuncs, "Core", "Hook static functions", t.settings.hook_static_functions },
+				{ section::debug, emu_settings_type::MFCDebug, "Core", "MFC Debug", t.settings.mfc_debug },
+				{ section::debug, emu_settings_type::PPUDebug, "Core", "PPU Debug", t.settings.ppu_debug },
+				{ section::debug, emu_settings_type::SetDAZandFTZ, "Core", "PPU Set DAZ and FTZ", t.settings.set_daz_and_ftz },
+				{ section::debug, emu_settings_type::SPUDebug, "Core", "SPU Debug", t.settings.spu_debug },
+				{ section::debug, emu_settings_type::SPUProfiler, "Core", "SPU Profiler", t.settings.spu_profiler },
+				{ section::debug, emu_settings_type::AccurateClineStores, "CPU Accuracy", "Accurate PPU/SPU Cache Line Stores", t.settings.accurate_cache_line_stores },
+				{ section::debug, emu_settings_type::AccuratePPUFPCC, "CPU Accuracy", "Accurate PPU Float Condition Control", t.settings.accurate_ppufpcc },
+				{ section::debug, emu_settings_type::AccuratePPUSAT, "CPU Accuracy", "Accurate PPU Saturation Bit", t.settings.accurate_ppusat },
+				{ section::debug, emu_settings_type::AccuratePPUNJ, "CPU Accuracy", "Accurate PPU Non-Java Mode", t.settings.accurate_ppunj },
+				{ section::debug, emu_settings_type::AccuratePPUVNAN, "CPU Accuracy", "Accurate PPU Vector NaN Handling", t.settings.accurate_ppuvnan },
+				{ section::debug, emu_settings_type::AccuratePPU128Loop, "", "Accurate PPU 128 Reservations", t.settings.accurate_ppu_128_loop },
+				{ section::debug, emu_settings_type::NumPPUThreads, "", "PPU Thread Count", t.settings.num_ppu_threads },
+				{ section::debug, emu_settings_type::TextureLodBias, "", "LOD Bias Offset", t.settings.texture_lod_bias },
+				{ section::debug, emu_settings_type::VulkanAsyncSchedulerDriver, "", "Vulkan Queue Scheduler", t.settings.vulkan_async_scheduler },
+				{ section::debug, emu_settings_type::FramebufferAliasingBias, "", "Framebuffer Aliasing Heuristic Bias", t.settings.fb_aliasing_bias },
+				{ section::debug, emu_settings_type::IoDebugOverlay, "I/O", "Debug Overlay For Pad Input", t.settings.debug_overlay_io },
+				{ section::debug, emu_settings_type::MouseDebugOverlay, "I/O", "Debug Overlay For Mouse Input", t.settings.debug_overlay_mouse },
+			};
+			return table;
+		}
+
+		// Unit shown behind numbers
+		QString setting_suffix(emu_settings_type type)
+		{
+			switch (type)
+			{
+			case emu_settings_type::ResolutionScale:
+			case emu_settings_type::MasterVolume:
+			case emu_settings_type::TimeStretchingThreshold:
+			case emu_settings_type::ClocksScale:
+			case emu_settings_type::PerfOverlayOpacity:
+			case emu_settings_type::ShaderLoadBgDarkening:
+			case emu_settings_type::ShaderLoadBgBlur:
+			case emu_settings_type::PerfOverlayMarginX:
+			case emu_settings_type::PerfOverlayMarginY:
+			case emu_settings_type::FsrSharpeningStrength:
+				return QStringLiteral(" %");
+			case emu_settings_type::AudioBufferDuration:
+			case emu_settings_type::PerfOverlayUpdateInterval:
+				return QStringLiteral(" ms");
+			case emu_settings_type::MaximumCacheSize:
+				return QStringLiteral(" MB");
+			case emu_settings_type::DriverWakeUpDelay:
+			case emu_settings_type::PPUEventWakeUpDelay:
+				return QStringLiteral(" µs");
+			case emu_settings_type::VBlankRate:
+				return QStringLiteral(" Hz");
+			case emu_settings_type::PerfOverlayFontSize:
+			case emu_settings_type::MinimumScalableDimension:
+				return QStringLiteral(" px");
+			default:
+				return {};
+			}
+		}
+
+		bool zero_is_auto(emu_settings_type type)
+		{
+			switch (type)
+			{
+			case emu_settings_type::PreferredSPUThreads:
+			case emu_settings_type::MaxLLVMThreads:
+			case emu_settings_type::ShaderCompilerNumThreads:
+				return true;
+			default:
+				return false;
+			}
+		}
+
+		// A round step size for a numeric range
+		f64 setting_step(emu_settings_type type, f64 min, f64 max, bool is_float)
+		{
+			switch (type)
+			{
+			case emu_settings_type::ResolutionScale: return 25;
+			case emu_settings_type::MasterVolume: return 5;
+			case emu_settings_type::TimeStretchingThreshold: return 5;
+			case emu_settings_type::MaximumCacheSize: return 512;
+			case emu_settings_type::ClocksScale: return 10;
+			case emu_settings_type::TextureLodBias: return 0.5;
+			default: break;
+			}
+
+			const f64 range = max - min;
+
+			if (range <= 64 && !is_float)
+			{
+				return 1;
+			}
+
+			const f64 raw = range / 40.0;
+			const f64 magnitude = std::pow(10.0, std::floor(std::log10(raw)));
+			const f64 norm = raw / magnitude;
+			const f64 step = (norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10) * magnitude;
+			return is_float ? step : std::max(1.0, std::round(step));
+		}
+
+		list_item make_setting_item(const std::shared_ptr<emu_settings>& settings, const setting_desc& desc)
+		{
+			list_item item;
+			item.label = desc.label ? tr_dialog(desc.label) : QString::fromStdString(cfg_adapter::get_setting_name(desc.type));
+			item.description = desc.tooltip;
+
+			const emu_settings_type type = desc.type;
+
+			switch (cfg_adapter::get_type(type))
+			{
+			case cfg::type::_bool:
+			{
+				item.checked = [settings, type]() { return settings->GetSetting(type) == "true"; };
+				item.change = [settings, type](int)
+				{
+					settings->SetSetting(type, settings->GetSetting(type) == "true" ? "false" : "true");
+				};
+				break;
+			}
+			case cfg::type::_enum:
+			{
+				const std::vector<std::string> options = emu_settings::GetSettingOptions(type);
+
+				item.value = [settings, type, options]()
+				{
+					const std::string current = settings->GetSetting(type);
+					const auto it = std::find(options.cbegin(), options.cend(), current);
+					const int index = it == options.cend() ? -1 : static_cast<int>(std::distance(options.cbegin(), it));
+					return QString::fromStdString(settings->GetLocalizedSetting(current, type, index, false));
+				};
+				item.change = [settings, type, options](int dir)
+				{
+					if (options.empty()) return;
+					const std::string current = settings->GetSetting(type);
+					const auto it = std::find(options.cbegin(), options.cend(), current);
+					const int index = it == options.cend() ? 0 : static_cast<int>(std::distance(options.cbegin(), it));
+					settings->SetSetting(type, options[wrap(index + dir, static_cast<int>(options.size()))]);
+				};
+
+				// A dropdown list with all choices
+				item.choices = [settings, type, options]()
+				{
+					std::vector<QString> result;
+					for (usz i = 0; i < options.size(); i++)
+					{
+						result.push_back(QString::fromStdString(settings->GetLocalizedSetting(options[i], type, static_cast<int>(i), false)));
+					}
+					return result;
+				};
+				item.chosen = [settings, type, options]()
+				{
+					const auto it = std::find(options.cbegin(), options.cend(), settings->GetSetting(type));
+					return it == options.cend() ? -1 : static_cast<int>(std::distance(options.cbegin(), it));
+				};
+				item.choose = [settings, type, options](int index)
+				{
+					if (index >= 0 && static_cast<usz>(index) < options.size()) settings->SetSetting(type, options[index]);
+				};
+				break;
+			}
+			case cfg::type::_int:
+			case cfg::type::uint:
+			{
+				const std::vector<std::string> range = emu_settings::GetSettingOptions(type);
+
+				if (range.size() != 2)
+				{
+					item.value = [settings, type]() { return QString::fromStdString(settings->GetSetting(type)); };
+					break;
+				}
+
+				const f64 min = std::strtod(range[0].c_str(), nullptr);
+				const f64 max = std::strtod(range[1].c_str(), nullptr);
+				const bool is_float = range[0].find('.') != umax || range[1].find('.') != umax || settings->GetSettingDefault(type).find('.') != umax;
+				const f64 step = setting_step(type, min, max, is_float);
+				const QString suffix = setting_suffix(type);
+				const bool auto_zero = zero_is_auto(type);
+
+				item.value = [settings, type, suffix, auto_zero, is_float]()
+				{
+					const std::string value = settings->GetSetting(type);
+					const f64 number = std::strtod(value.c_str(), nullptr);
+
+					if (auto_zero && number == 0)
+					{
+						return tr_bpm("Auto");
+					}
+
+					return (is_float ? QString::number(number, 'f', 2) : QString::fromStdString(value)) + suffix;
+				};
+				// Reasonable ranges are shown as sliders
+				if (max > min && max - min <= 100000)
+				{
+					item.slider = [settings, type, min, max]()
+					{
+						return (std::strtod(settings->GetSetting(type).c_str(), nullptr) - min) / (max - min);
+					};
+				}
+
+				item.change = [settings, type, min, max, step, is_float](int dir)
+				{
+					const f64 value = std::strtod(settings->GetSetting(type).c_str(), nullptr);
+
+					// Snap to the step size
+					f64 next = std::round((value + dir * step) / step) * step;
+					next = std::clamp(next, min, max);
+
+					if (is_float)
+					{
+						settings->SetSetting(type, fmt::format("%g", next));
+					}
+					else
+					{
+						settings->SetSetting(type, std::to_string(static_cast<s64>(next)));
+					}
+				};
+				break;
+			}
+			case cfg::type::string:
+			{
+				item.value = [settings, type]()
+				{
+					const QString value = QString::fromStdString(settings->GetSetting(type));
+					return value.isEmpty() ? tr_bpm("(empty)") : value;
+				};
+				break;
+			}
+			default:
+				item.value = [settings, type]() { return QString::fromStdString(settings->GetSetting(type)); };
+				break;
+			}
+
+			return item;
+		}
+
+		list_item make_gui_toggle(const std::shared_ptr<gui_settings>& settings, const gui_save& entry, QString label, QString description = {})
+		{
+			list_item item;
+			item.label = std::move(label);
+			item.description = std::move(description);
+			item.checked = [settings, entry]() { return settings->GetValue(entry).toBool(); };
+			item.change = [settings, entry](int) { settings->SetValue(entry, !settings->GetValue(entry).toBool()); };
+			return item;
+		}
+	}
+
+	static std::vector<list_item> build_section_items(window& win, const std::shared_ptr<emu_settings>& settings, section sec, bool is_game)
+	{
+		std::vector<list_item> items;
+
+		QString current_group;
+
+		for (const setting_desc& desc : setting_table())
+		{
+			if (desc.sec != sec)
+			{
+				continue;
+			}
+
+			// Group boxes of the regular dialog become headers
+			if (const QString group = desc.group[0] ? tr_dialog(desc.group) : QString(); group != current_group)
+			{
+				current_group = group;
+
+				if (!group.isEmpty())
+				{
+					items.push_back({ .label = group, .is_header = true });
+				}
+			}
+
+			const QString label = desc.label ? tr_dialog(desc.label) : QString::fromStdString(cfg_adapter::get_setting_name(desc.type));
+
+			// Entries that the regular dialog builds by hand
+			switch (desc.type)
+			{
+			case emu_settings_type::VulkanAdapter:
+			{
+				const QStringList adapters = settings->m_render_creator ? settings->m_render_creator->vulkan_adapters : QStringList();
+
+				list_item adapter;
+				adapter.label = label;
+				adapter.description = desc.tooltip;
+				adapter.enabled = [settings]() { return settings->GetSetting(emu_settings_type::Renderer) == "Vulkan"; };
+				adapter.value = [settings]()
+				{
+					const QString value = QString::fromStdString(settings->GetSetting(emu_settings_type::VulkanAdapter));
+					return value.isEmpty() ? tr_bpm("Default") : value;
+				};
+				adapter.choices = [adapters]() { return std::vector<QString>(adapters.cbegin(), adapters.cend()); };
+				adapter.chosen = [settings, adapters]() { return static_cast<int>(adapters.indexOf(QString::fromStdString(settings->GetSetting(emu_settings_type::VulkanAdapter)))); };
+				adapter.choose = [settings, adapters](int index) { if (index >= 0 && index < adapters.size()) settings->SetSetting(emu_settings_type::VulkanAdapter, adapters[index].toStdString()); };
+				adapter.change = [settings, adapters](int dir)
+				{
+					if (adapters.isEmpty()) return;
+					const int index = static_cast<int>(adapters.indexOf(QString::fromStdString(settings->GetSetting(emu_settings_type::VulkanAdapter))));
+					settings->SetSetting(emu_settings_type::VulkanAdapter, adapters[wrap(index + dir, static_cast<int>(adapters.size()))].toStdString());
+				};
+				items.push_back(std::move(adapter));
+				continue;
+			}
+			case emu_settings_type::PreciseZCULL:
+			{
+				list_item zcull;
+				zcull.label = label;
+				zcull.description = desc.tooltip;
+				zcull.value = [settings]()
+				{
+					if (settings->GetSetting(emu_settings_type::PreciseZCULL) == "true") return tr_dialog("Precise (Slowest)");
+					if (settings->GetSetting(emu_settings_type::RelaxedZCULL) == "true") return tr_dialog("Relaxed (Fastest)");
+					return tr_dialog("Approximate (Fast)");
+				};
+				zcull.choices = []() { return std::vector<QString>{ tr_dialog("Precise (Slowest)"), tr_dialog("Approximate (Fast)"), tr_dialog("Relaxed (Fastest)") }; };
+				zcull.chosen = [settings]() { return settings->GetSetting(emu_settings_type::PreciseZCULL) == "true" ? 0 : settings->GetSetting(emu_settings_type::RelaxedZCULL) == "true" ? 2 : 1; };
+				zcull.choose = [settings](int mode)
+				{
+					settings->SetSetting(emu_settings_type::PreciseZCULL, mode == 0 ? "true" : "false");
+					settings->SetSetting(emu_settings_type::RelaxedZCULL, mode == 2 ? "true" : "false");
+				};
+				zcull.change = [settings](int dir)
+				{
+					int mode = settings->GetSetting(emu_settings_type::PreciseZCULL) == "true" ? 0 : settings->GetSetting(emu_settings_type::RelaxedZCULL) == "true" ? 2 : 1;
+					mode = wrap(mode + dir, 3);
+					settings->SetSetting(emu_settings_type::PreciseZCULL, mode == 0 ? "true" : "false");
+					settings->SetSetting(emu_settings_type::RelaxedZCULL, mode == 2 ? "true" : "false");
+				};
+				items.push_back(std::move(zcull));
+				continue;
+			}
+			case emu_settings_type::AudioDevice:
+			{
+				list_item device;
+				device.label = label;
+				device.description = desc.tooltip;
+
+				const auto list_devices = [settings]()
+				{
+					std::vector<std::pair<std::string, QString>> devices{ { std::string(audio_device_enumerator::DEFAULT_DEV_ID), tr_dialog("Default") } };
+
+					const std::vector<std::string> renderers = emu_settings::GetSettingOptions(emu_settings_type::AudioRenderer);
+					const auto it = std::find(renderers.cbegin(), renderers.cend(), settings->GetSetting(emu_settings_type::AudioRenderer));
+					const u64 renderer = it == renderers.cend() ? 0 : std::distance(renderers.cbegin(), it);
+
+					if (g_emu_callbacks.get_audio_enumerator)
+					{
+						if (const auto enumerator = g_emu_callbacks.get_audio_enumerator(renderer))
+						{
+							for (const auto& dev : enumerator->get_output_devices())
+							{
+								devices.emplace_back(dev.id, QString::fromStdString(dev.name));
+							}
+						}
+					}
+
+					return devices;
+				};
+
+				auto devices = std::make_shared<std::vector<std::pair<std::string, QString>>>(list_devices());
+
+				device.value = [settings, devices]()
+				{
+					const std::string id = settings->GetSetting(emu_settings_type::AudioDevice);
+					for (const auto& [dev_id, name] : *devices)
+					{
+						if (dev_id == id) return name;
+					}
+					return QString::fromStdString(id);
+				};
+				device.choices = [devices, list_devices]()
+				{
+					*devices = list_devices();
+					std::vector<QString> result;
+					for (const auto& [id, name] : *devices) result.push_back(name);
+					return result;
+				};
+				device.chosen = [settings, devices]()
+				{
+					const std::string id = settings->GetSetting(emu_settings_type::AudioDevice);
+					for (usz i = 0; i < devices->size(); i++) if ((*devices)[i].first == id) return static_cast<int>(i);
+					return 0;
+				};
+				device.choose = [settings, devices](int index)
+				{
+					if (index >= 0 && static_cast<usz>(index) < devices->size()) settings->SetSetting(emu_settings_type::AudioDevice, (*devices)[index].first);
+				};
+				device.change = [settings, devices, list_devices](int dir)
+				{
+					*devices = list_devices();
+					const std::string id = settings->GetSetting(emu_settings_type::AudioDevice);
+					int index = 0;
+					for (usz i = 0; i < devices->size(); i++)
+					{
+						if ((*devices)[i].first == id) index = static_cast<int>(i);
+					}
+					settings->SetSetting(emu_settings_type::AudioDevice, (*devices)[wrap(index + dir, static_cast<int>(devices->size()))].first);
+				};
+				items.push_back(std::move(device));
+				continue;
+			}
+			case emu_settings_type::MFCCommandsShuffling:
+			{
+				list_item item;
+				item.label = label;
+				item.description = desc.tooltip;
+				item.checked = [settings]() { return settings->GetSetting(emu_settings_type::MFCCommandsShuffling) == "1"; };
+				item.change = [settings](int)
+				{
+					settings->SetSetting(emu_settings_type::MFCCommandsShuffling, settings->GetSetting(emu_settings_type::MFCCommandsShuffling) == "1" ? "0" : "1");
+				};
+				items.push_back(std::move(item));
+				continue;
+			}
+			case emu_settings_type::ConsoleTimeOffset:
+			{
+				list_item item;
+				item.label = label;
+				item.description = desc.tooltip;
+				item.value = [settings]()
+				{
+					const s64 offset = std::strtoll(settings->GetSetting(emu_settings_type::ConsoleTimeOffset).c_str(), nullptr, 10);
+					return QLocale().toString(QDateTime::currentDateTime().addSecs(offset), QLocale::ShortFormat);
+				};
+				item.change = [settings](int dir)
+				{
+					const s64 offset = std::strtoll(settings->GetSetting(emu_settings_type::ConsoleTimeOffset).c_str(), nullptr, 10);
+					settings->SetSetting(emu_settings_type::ConsoleTimeOffset, std::to_string(offset + dir * 86400));
+				};
+				items.push_back(std::move(item));
+				continue;
+			}
+			default:
+				break;
+			}
+
+			list_item item = make_setting_item(settings, desc);
+			item.label = label;
+
+			if (cfg_adapter::get_type(desc.type) == cfg::type::string)
+			{
+				item.activate = [&win, settings, type = desc.type, label]()
+				{
+					win.ask_text({
+						.title = label,
+						.text = QString::fromStdString(settings->GetSetting(type)),
+						.max_length = 1024,
+						.accepted = [settings, type](const QString& text) { settings->SetSetting(type, text.toStdString()); },
+					});
+				};
+			}
+
+			items.push_back(std::move(item));
+		}
+
+		// The GUI tab also has options that aren't emulator settings
+		if (sec == section::gui && !is_game)
+		{
+			const std::shared_ptr<gui_settings> gs = win.get_gui_settings();
+			const Tooltips t;
+
+			items.push_back(make_gui_toggle(gs, gui::ib_show_welcome, tr_dialog("Show Welcome Screen"), t.settings.show_welcome));
+			items.push_back(make_gui_toggle(gs, gui::ib_confirm_exit, tr_dialog("Show Exit Game Confirmation"), t.settings.show_exit_game));
+			items.push_back(make_gui_toggle(gs, gui::ib_pkg_success, tr_dialog("Show PKG/PUP Installation Result"), t.settings.show_pkg_install));
+			items.push_back(make_gui_toggle(gs, gui::ib_obsolete_cfg, tr_dialog("Show Obsolete Settings Dialog"), t.settings.show_obsolete_cfg));
+			items.push_back(make_gui_toggle(gs, gui::ib_same_buttons, tr_dialog("Show Duplicate Buttons Dialog"), t.settings.show_same_buttons));
+			items.push_back(make_gui_toggle(gs, gui::ib_restart_hint, tr_dialog("Show Restart Dialog"), t.settings.show_restart_hint));
+
+			items.push_back({ .label = tr_dialog("Pad Input"), .is_header = true });
+			items.push_back(make_gui_toggle(gs, gui::nav_enabled, tr_dialog("Enable Pad Navigation"), t.settings.pad_navigation));
+			items.push_back(make_gui_toggle(gs, gui::nav_global, tr_dialog("Allow Global Pad Navigation"), t.settings.global_navigation));
+
+			items.push_back({ .label = tr_dialog("Discord"), .is_header = true });
+			items.push_back(make_gui_toggle(gs, gui::m_richPresence, tr_dialog("Use Discord Rich Presence"), t.settings.use_rich_presence));
+		}
+
+		return items;
+	}
+
+	static std::vector<list_item> build_bpm_settings_items(window& win)
+	{
+		std::shared_ptr<gui_settings> settings = win.get_gui_settings();
+
+		const auto toggle = [&win, settings](const gui_save& entry, QString label, QString description)
+		{
+			list_item item;
+			item.label = std::move(label);
+			item.description = std::move(description);
+			item.checked = [settings, entry]() { return settings->GetValue(entry).toBool(); };
+			item.change = [&win, settings, entry](int)
+			{
+				settings->SetValue(entry, !settings->GetValue(entry).toBool());
+				win.apply_settings();
+			};
+			return item;
+		};
+
+		{
+			std::vector<list_item> items;
+
+			items.push_back({ .label = tr_bpm("Library"), .is_header = true });
+
+			{
+				list_item item;
+				item.label = tr_bpm("Game artwork");
+				item.description = tr_bpm("Icons show the game's ICON0 like the XMB does.\n\nCovers show your own cover pictures. 3D covers show them on a game case.\n\n"
+					"Put the pictures of a game into a folder named after its serial:\n%0<SERIAL>\n\nfront.png - front cover\nback.png - back cover\nspine.png - spine (side) of the case\n3d.png - your own 3D box art\nbackground.png - replaces the game's background picture\n\nJPG and WEBP files work as well.")
+					.arg(QDir::toNativeSeparators(QString::fromStdString(game_library::user_cover_dir())));
+				item.value = [settings]()
+				{
+					switch (static_cast<art_mode>(settings->GetValue(settings::art).toInt()))
+					{
+					case art_mode::icons: return tr_bpm("Icons");
+					case art_mode::covers: return tr_bpm("Covers");
+					case art_mode::covers_3d: return tr_bpm("3D covers");
+					}
+					return tr_bpm("Icons");
+				};
+				item.change = [&win, settings](int dir)
+				{
+					settings->SetValue(settings::art, wrap(settings->GetValue(settings::art).toInt() + dir, 3));
+					win.apply_settings();
+				};
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Library layout");
+				item.description = tr_bpm("Grid shows the games as tiles, like Steam.\n\nXMB shows them in a column, like the PS3.\n\nList shows them in rows with details.\n\nThe layout can also be changed in the library with Select.");
+				item.value = [settings]()
+				{
+					switch (static_cast<library_layout>(settings->GetValue(settings::library_layout).toInt()))
+					{
+					case library_layout::grid: return tr_bpm("Grid");
+					case library_layout::xmb: return tr_bpm("XMB");
+					case library_layout::list: return tr_bpm("List");
+					case library_layout::count: break;
+					}
+					return tr_bpm("Grid");
+				};
+				item.change = [&win, settings](int dir)
+				{
+					settings->SetValue(settings::library_layout, wrap(settings->GetValue(settings::library_layout).toInt() + dir, static_cast<int>(library_layout::count)));
+					win.apply_settings();
+				};
+				items.push_back(std::move(item));
+			}
+
+			items.push_back({ .label = tr_bpm("Interface"), .is_header = true });
+
+			{
+				list_item item;
+				item.label = tr_bpm("Interface scale");
+				item.description = tr_bpm("Makes everything in Big Picture Mode smaller or larger (50% to 200%). The game artwork in the background isn't scaled.");
+				item.value = [settings]() { return QStringLiteral("%0%").arg(std::clamp(settings->GetValue(settings::ui_scale).toInt(), settings::ui_scale_min, settings::ui_scale_max)); };
+				item.slider = [settings]()
+				{
+					const int value = std::clamp(settings->GetValue(settings::ui_scale).toInt(), settings::ui_scale_min, settings::ui_scale_max);
+					return static_cast<qreal>(value - settings::ui_scale_min) / (settings::ui_scale_max - settings::ui_scale_min);
+				};
+				item.change = [&win, settings](int dir)
+				{
+					const int value = std::clamp(settings->GetValue(settings::ui_scale).toInt() + dir * 10, settings::ui_scale_min, settings::ui_scale_max);
+					settings->SetValue(settings::ui_scale, value);
+					win.apply_settings();
+				};
+				items.push_back(std::move(item));
+			}
+
+			items.push_back(toggle(settings::play_movies, tr_bpm("Animated icons"), tr_bpm("Plays the animated icon (ICON1) of the selected game.")));
+			items.push_back(toggle(settings::play_music, tr_bpm("Game music"), tr_bpm("Plays the background music (SND0) of the selected game.")));
+			items.push_back(toggle(settings::ui_sounds, tr_bpm("Interface sounds"), tr_bpm("Plays the system sound effects (cursor, confirm, back, trophy, ...) while navigating.\n\nThe sounds are taken from the sound effects you installed in the Sound Effect Manager of the regular RPCS3 window.")));
+
+			items.push_back({ .label = tr_bpm("System"), .is_header = true });
+
+			{
+				list_item item;
+				item.label = tr_bpm("Display");
+				item.description = tr_bpm("The monitor Big Picture Mode and the games are shown on.");
+				item.value = [&win]()
+				{
+					const QScreen* screen = win.target_screen();
+					return screen ? screen->name() : tr_bpm("Primary");
+				};
+				item.change = [&win, settings](int dir)
+				{
+					const QList<QScreen*> screens = QGuiApplication::screens();
+					if (screens.size() < 2) return;
+
+					const int current = std::max(0, static_cast<int>(screens.indexOf(win.target_screen())));
+					settings->SetValue(settings::screen, screens[wrap(current + dir, static_cast<int>(screens.size()))]->name());
+					win.apply_settings();
+				};
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Start RPCS3 in Big Picture Mode");
+				item.description = Tooltips().settings.start_big_picture_mode_on_boot;
+				item.checked = []() { return g_cfg.misc.start_big_picture_mode.get(); };
+				item.change = [&win](int)
+				{
+					const std::shared_ptr<emu_settings> global = win.get_emu_settings();
+					global->LoadSettings("");
+					global->SetSetting(emu_settings_type::StartBigPictureModeOnBoot, g_cfg.misc.start_big_picture_mode ? "false" : "true");
+					global->SaveSettings();
+					win.notify_emu_settings_changed();
+				};
+				items.push_back(std::move(item));
+			}
+
+			items.push_back(toggle(settings::embed_game, tr_bpm("Show games inside Big Picture Mode"),
+				tr_bpm("The game is shown inside the Big Picture Mode window instead of its own game window. The loading screen stays visible until the game finished compiling and loading.\n\nTurn this off if a game shows a black screen.")));
+			items.push_back(toggle(settings::play_intro, tr_bpm("Boot animation"), tr_bpm("Plays the short animation when Big Picture Mode starts.")));
+			items.push_back(toggle(settings::precompile, tr_bpm("Compile PPU cache before starting"),
+				tr_bpm("Compiles the PPU cache of a game inside Big Picture Mode before the game window opens. This only takes long the first time a game (or a game update) is started.\n\nDoes not apply to ISO files and savestates.")));
+
+			return items;
+		}
+	}
+
+	std::unique_ptr<page> make_bpm_settings_page(window& win)
+	{
+		auto page = std::make_unique<list_page>(win, tr_bpm("Big Picture Mode"), tr_bpm("Settings"));
+		page->set_builder([&win]() { return build_bpm_settings_items(win); });
+		return page;
+	}
+
+	static void download_patches(window& win)
+	{
+		const std::string path = patch_engine::get_patches_path() + "patch.yml";
+		std::string url = "https://rpcs3.net/compatibility?patch&api=v1&v=" + patch_engine_version;
+
+		if (fs::is_file(path))
+		{
+			if (const fs::file patch_file{path})
+			{
+				url += "&sha256=" + sha256_get_hash(patch_file.to_string().c_str(), patch_file.size(), true);
+			}
+			else
+			{
+				win.show_message(tr_bpm("Patch Downloader"), tr_bpm("The current patch file could not be read."), true);
+				return;
+			}
+		}
+
+		gui_log.notice("Big Picture Mode: downloading the latest patches");
+
+		auto* dl = new downloader(&win);
+
+		QObject::connect(dl, &downloader::signal_download_error, &win, [&win, dl](const QString& /*error*/)
+		{
+			dl->deleteLater();
+			win.show_message(tr_bpm("Patch Downloader"), tr_bpm("An error occurred during the download process.\nCheck the log for more information."), true);
+		});
+
+		QObject::connect(dl, &downloader::signal_download_canceled, &win, [dl]()
+		{
+			dl->deleteLater();
+		});
+
+		QObject::connect(dl, &downloader::signal_download_finished, &win, [&win, dl](const QByteArray& data)
+		{
+			dl->deleteLater();
+
+			const QJsonObject json = QJsonDocument::fromJson(data).object();
+			const int return_code = json["return_code"].toInt(-255);
+
+			if (return_code == 1)
+			{
+				win.show_message(tr_bpm("Patch Downloader"), tr_bpm("Your patch file is already up to date."));
+				return;
+			}
+
+			const std::string content = json["patch"].toString().toStdString();
+
+			if (return_code != 0 || json["version"].toString().toStdString() != patch_engine_version || content.empty()
+				|| json["sha256"].toString().toStdString() != sha256_get_hash(content.c_str(), content.size(), true))
+			{
+				gui_log.error("Big Picture Mode: invalid patch download (return code %d)", return_code);
+				win.show_message(tr_bpm("Patch Downloader"), return_code == -1 ? tr_bpm("No patches were found for this version of RPCS3.") : tr_bpm("An error occurred during the download process.\nCheck the log for more information."), true);
+				return;
+			}
+
+			win.ask(tr_bpm("Update Patches?"), tr_bpm("New patches are available.\n\nDo you want to update?"), tr_bpm("Update"), [&win, content]()
+			{
+				patch_engine::patch_map patches;
+				std::stringstream log_message;
+
+				if (!patch_engine::load(patches, "From Download", content, true, &log_message))
+				{
+					win.show_message(tr_bpm("Validation Failed"), tr_bpm("Errors were found in the downloaded patch file.\n\nLog:\n%0").arg(QString::fromStdString(log_message.str())), true);
+					return;
+				}
+
+				const std::string patches_path = patch_engine::get_patches_path();
+				const std::string file_path = patches_path + "patch.yml";
+
+				if (!fs::create_path(patches_path) || (fs::is_file(file_path) && !fs::rename(file_path, file_path + ".old", true)))
+				{
+					win.show_message(tr_bpm("Patch Downloader"), tr_bpm("The patch file could not be saved (%0).").arg(QString::fromStdString(fmt::format("%s", fs::g_tls_error))), true);
+					return;
+				}
+
+				fs::pending_file patch_file(file_path);
+
+				if (!patch_file.file || !patch_file.file.write(content) || !patch_file.commit())
+				{
+					win.show_message(tr_bpm("Patch Downloader"), tr_bpm("The patch file could not be saved (%0).").arg(QString::fromStdString(fmt::format("%s", fs::g_tls_error))), true);
+					return;
+				}
+
+				gui_log.success("Big Picture Mode: downloaded the latest patches");
+				win.show_message(tr_bpm("Download Successful"), tr_bpm("Your patch file is now up to date."));
+			});
+		});
+
+		dl->start(url, true, true, true, tr_bpm("Downloading latest patches"));
+	}
+
+	static std::vector<list_item> build_download_items(window& win)
+	{
+		std::vector<list_item> items;
+
+		items.push_back({ .label = tr_bpm("RPCS3"), .is_header = true });
+
+		{
+			list_item item;
+			item.label = tr_bpm("Check for updates");
+			item.description = tr_bpm("Looks for a new version of RPCS3 and installs it, like Help > Check for Updates of the regular window.");
+			item.value = [&win]() { return win.is_update_available() ? tr_bpm("New version available") : QString(); };
+			item.activate = [&win]() { win.check_for_updates(); };
+			items.push_back(std::move(item));
+		}
+
+		items.push_back({ .label = tr_bpm("Databases"), .is_header = true });
+
+		{
+			list_item item;
+			item.label = tr_bpm("Download compatibility database");
+			item.description = tr_bpm("The compatibility status of the games and the newest version of their updates.");
+			item.activate = [&win]() { win.game_list()->GetGameCompatibility()->RequestCompatibility(true); };
+			items.push_back(std::move(item));
+		}
+
+		{
+			list_item item;
+			item.label = tr_bpm("Download configuration database");
+			item.description = tr_bpm("The recommended settings of the games (\"Database + Global Configuration\").");
+			item.activate = [&win]() { win.game_list()->GetConfigDatabase()->request_config_database(true); };
+			items.push_back(std::move(item));
+		}
+
+		{
+			list_item item;
+			item.label = tr_bpm("Download integrity databases");
+			item.description = tr_bpm("Used to check the integrity of ISO files, games, DLC and updates.");
+			item.activate = [&win]()
+			{
+				win.game_list()->GetIsoIntegrity()->download();
+				win.game_list()->GetPsnContentIntegrity()->download();
+				win.game_list()->GetPsnDlcIntegrity()->download();
+				win.game_list()->GetPsnUpdateIntegrity()->download();
+			};
+			items.push_back(std::move(item));
+		}
+
+		{
+			list_item item;
+			item.label = tr_bpm("Download latest patches");
+			item.description = tr_bpm("Updates the patch file (patch.yml) like the patch manager does.");
+			item.activate = [&win]() { download_patches(win); };
+			items.push_back(std::move(item));
+		}
+
+		return items;
+	}
+
+	std::unique_ptr<page> make_settings_hub_page(window& win, const game_ptr& game, custom_config_source source)
+	{
+		const bool is_game = !!game;
+		const std::string serial = is_game ? game->info->serial : std::string();
+
+		std::shared_ptr<emu_settings> settings;
+
+		if (is_game)
+		{
+			settings = std::make_shared<emu_settings>(win.get_emu_settings()->m_render_creator);
+
+			std::string db_config;
+			if (source == custom_config_source::database)
+			{
+				if (const auto config = win.game_list()->GetConfigDatabase()->get_config(serial))
+				{
+					db_config = *config;
+				}
+			}
+
+			settings->LoadSettings(serial, source == custom_config_source::existing_or_global, db_config);
+		}
+		else
+		{
+			settings = win.get_emu_settings();
+			settings->LoadSettings("");
+		}
+
+		auto page = std::make_unique<list_page>(win, is_game ? tr_bpm("Custom Configuration") : tr_bpm("Settings"), is_game ? game->title : tr_bpm("Global settings"), game);
+		auto skip_save = std::make_shared<bool>(false);
+
+		std::vector<sidebar_section> sections;
+
+		const bool show_debug = win.get_gui_settings()->GetValue(gui::m_showDebugTab).toBool();
+
+		const auto section_icon = [](section sec) -> QString
+		{
+			switch (sec)
+			{
+			case section::cpu: return QStringLiteral("gauge-solid.png");
+			case section::gpu: return QStringLiteral("display-solid.png");
+			case section::audio: return QStringLiteral("headphones-solid.png");
+			case section::io: return QStringLiteral("gamepad-solid.png");
+			case section::system: return QStringLiteral("settings.png");
+			case section::network: return QStringLiteral("user-group-solid.png");
+			case section::advanced: return QStringLiteral("sliders-solid.png");
+			case section::emulator: return QStringLiteral("play-button-arrowhead.png");
+			case section::gui: return QStringLiteral("maximize-solid.png");
+			case section::debug: return QStringLiteral("bug-solid.png");
+			case section::count: break;
+			}
+			return {};
+		};
+
+		for (int i = 0; i < static_cast<int>(section::count); i++)
+		{
+			const section sec = static_cast<section>(i);
+
+			if ((sec == section::gui && is_game) || (sec == section::debug && !show_debug))
+			{
+				continue;
+			}
+
+			sections.push_back({ section_name(sec), section_icon(sec), [&win, settings, sec, is_game]() { return build_section_items(win, settings, sec, is_game); } });
+		}
+
+		sections.push_back({ tr_bpm("Gamepads"), QStringLiteral("gamepad-solid.png"), nullptr, [&win, game]() { win.open_pad_settings(game); }, true });
+
+		if (is_game)
+		{
+			sections.push_back({ tr_bpm("Configuration"), QStringLiteral("floppy-disk-solid.png"), [&win, game, serial, skip_save]()
+			{
+				std::vector<list_item> items;
+
+				list_item remove;
+				remove.label = tr_bpm("Remove custom configuration");
+				remove.description = tr_bpm("Removes the custom configuration of this game, so it uses the global settings again.");
+				remove.is_danger = true;
+				remove.activate = [&win, game, serial, skip_save]()
+				{
+					win.ask(tr_bpm("Remove Custom Configuration"), tr_bpm("Remove the custom configuration of %0?").arg(game->title), tr_bpm("Remove"), [&win, game, serial, skip_save]()
+					{
+						*skip_save = true;
+
+						if (const auto actions = win.game_list()->actions())
+						{
+							actions->RemoveCustomConfiguration(serial, game->info, false);
+						}
+						else if (const std::string path = rpcs3::utils::get_custom_config_path(serial); fs::is_file(path))
+						{
+							fs::remove_file(path);
+						}
+
+						game->info->has_custom_config = false;
+						win.game_list()->ShowCustomConfigIcon(game->info);
+						win.pop_page();
+					}, true);
+				};
+				items.push_back(std::move(remove));
+				return items;
+			} });
+		}
+		else
+		{
+			sections.push_back({ tr_bpm("Big Picture Mode"), QStringLiteral("home.png"), [&win]() { return build_bpm_settings_items(win); } });
+
+			sections.push_back({ tr_bpm("Game Patches"), QStringLiteral("sliders-solid.png"), nullptr, [&win]() { win.push_page(make_patches_page(win, nullptr)); } });
+
+			sections.push_back({ tr_bpm("Updates & Downloads"), QStringLiteral("rotate-left-solid.png"), [&win]() { return build_download_items(win); } });
+
+			sections.push_back({ tr_bpm("Defaults"), QStringLiteral("rotate-left-solid.png"), [&win, settings]()
+			{
+				std::vector<list_item> items;
+
+				list_item defaults;
+				defaults.label = tr_bpm("Restore default settings");
+				defaults.description = tr_bpm("Resets all emulator settings to their default values.");
+				defaults.is_danger = true;
+				defaults.activate = [&win, settings]()
+				{
+					win.ask(tr_bpm("Restore Defaults"), tr_bpm("Reset all emulator settings to their default values?"), tr_bpm("Reset"), [settings]()
+					{
+						settings->RestoreDefaults();
+					}, true);
+				};
+				items.push_back(std::move(defaults));
+				return items;
+			} });
+		}
+
+		page->set_sidebar(std::move(sections));
+
+		page->set_on_close([&win, settings, game, is_game, serial, skip_save]()
+		{
+			if (*skip_save)
+			{
+				return;
+			}
+
+			gui_log.notice("Big Picture Mode: saving %s", is_game ? "custom config for " + serial : std::string("global config"));
+			settings->SaveSettings();
+
+			if (is_game)
+			{
+				if (!game->info->has_custom_config)
+				{
+					game->info->has_custom_config = true;
+					win.game_list()->ShowCustomConfigIcon(game->info);
+				}
+			}
+
+			win.notify_emu_settings_changed();
+		});
+
+		return page;
+	}
+
+	std::unique_ptr<page> make_game_options_page(window& win, const game_ptr& game)
+	{
+		auto page = std::make_unique<list_page>(win, tr_bpm("Settings"), game->title, game);
+
+		page->set_builder([&win, game]()
+		{
+			const std::string serial = game->info->serial;
+			const QString qserial = QString::fromStdString(serial);
+			const std::shared_ptr<game_list_actions> actions = win.game_list()->actions();
+
+			std::vector<list_item> items;
+
+			// Boot
+			items.push_back({ .label = tr_bpm("Boot"), .is_header = true });
+
+			{
+				list_item item;
+				item.label = game->info->has_custom_config ? tr_bpm("Boot with custom configuration") : tr_bpm("Boot");
+				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::custom); };
+				items.push_back(std::move(item));
+			}
+
+			if (game->info->has_custom_config)
+			{
+				list_item item;
+				item.label = game->info->has_database_config ? tr_bpm("Boot with database + global configuration") : tr_bpm("Boot with global configuration");
+				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::database_config); };
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Boot with default configuration");
+				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::default_config); };
+				items.push_back(std::move(item));
+			}
+
+			if (!game->savestate.empty())
+			{
+				list_item item;
+				item.label = tr_bpm("Boot with last savestate");
+				item.description = tr_bpm("Saved %0").arg(QLocale().toString(game->savestate_time, QLocale::LongFormat));
+				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::custom, game->savestate); };
+				items.push_back(std::move(item));
+			}
+
+			// Configuration
+			items.push_back({ .label = tr_bpm("Configuration"), .is_header = true });
+
+			if (!game->info->has_custom_config && game->info->has_database_config)
+			{
+				list_item item;
+				item.label = tr_bpm("Create custom configuration from database settings");
+				item.opens_page = true;
+				item.activate = [&win, game]() { win.push_page(make_settings_hub_page(win, game, custom_config_source::database)); };
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = game->info->has_custom_config ? tr_bpm("Change custom configuration") : tr_bpm("Create custom configuration from global settings");
+				item.description = tr_bpm("All emulator settings of this game, in the same sections as the regular settings: CPU, GPU, Audio, I/O, System, Network, Advanced and Emulator.");
+				item.opens_page = true;
+				item.activate = [&win, game]() { win.push_page(make_settings_hub_page(win, game, custom_config_source::existing_or_global)); };
+				items.push_back(std::move(item));
+			}
+
+			if (!game->info->has_custom_config)
+			{
+				list_item item;
+				item.label = tr_bpm("Create custom configuration from default settings");
+				item.opens_page = true;
+				item.activate = [&win, game]() { win.push_page(make_settings_hub_page(win, game, custom_config_source::default_settings)); };
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = game->info->has_custom_pad_config ? tr_bpm("Change custom gamepad configuration") : tr_bpm("Create custom gamepad configuration");
+				item.description = tr_bpm("Handlers, devices and button bindings of all players, only for this game.");
+				item.activate = [&win, game]() { win.open_pad_settings(game); };
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Manage game patches");
+				item.opens_page = true;
+				item.activate = [&win, game]() { win.push_page(make_patches_page(win, game)); };
+				items.push_back(std::move(item));
+			}
+
+			// Tools
+			items.push_back({ .label = tr_bpm("Tools"), .is_header = true });
+
+			if (!game->info->is_iso_file)
+			{
+				list_item item;
+				item.label = tr_bpm("Create LLVM cache");
+				item.description = tr_bpm("Compiles the PPU and SPU caches of the game now, so it starts faster later.");
+				item.enabled = []() { return Emu.IsStopped(); };
+				item.activate = [&win, game]() { win.build_cache(game); };
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Collections");
+				item.opens_page = true;
+				item.activate = [&win, game]() { win.push_page(make_collections_page(win, game)); };
+				items.push_back(std::move(item));
+			}
+
+			// Remove
+			items.push_back({ .label = tr_bpm("Remove"), .is_header = true });
+
+			const auto remove_item = [&win, game](QString label, QString question, std::function<void()> action)
+			{
+				list_item item;
+				item.label = label;
+				item.is_danger = true;
+				item.enabled = [serial = game->info->serial]() { return !game_list_actions::IsGameRunning(serial); };
+				item.activate = [&win, label, question, action = std::move(action), title = game->title]()
+				{
+					win.ask(label, question.arg(title), tr_bpm("Remove"), [&win, action]()
+					{
+						action();
+						play_ui_sound(ui_sound::ok);
+					}, true);
+				};
+				return item;
+			};
+
+			if (actions)
+			{
+				if (game->info->has_custom_config)
+				{
+					items.push_back(remove_item(tr_bpm("Remove custom configuration"), tr_bpm("Remove the custom configuration of %0?"), [&win, game, actions, serial]()
+					{
+						if (actions->RemoveCustomConfiguration(serial, game->info, false))
+						{
+							win.game_list()->ShowCustomConfigIcon(game->info);
+						}
+					}));
+				}
+
+				if (game->info->has_custom_pad_config)
+				{
+					items.push_back(remove_item(tr_bpm("Remove custom gamepad configuration"), tr_bpm("Remove the custom gamepad configuration of %0?"), [&win, game, actions, serial]()
+					{
+						if (actions->RemoveCustomPadConfiguration(serial, game->info, false))
+						{
+							win.game_list()->ShowCustomConfigIcon(game->info);
+						}
+					}));
+				}
+
+				if (!fs::get_path_if_dir(rpcs3::utils::get_cache_dir_by_serial(serial)).empty())
+				{
+					items.push_back(remove_item(tr_bpm("Remove shader cache"), tr_bpm("Remove the shader cache of %0?"), [actions, serial]() { actions->RemoveShaderCache(serial, false); }));
+					items.push_back(remove_item(tr_bpm("Remove PPU cache"), tr_bpm("Remove the PPU cache of %0?"), [actions, serial]() { actions->RemovePPUCache(serial, false); }));
+					items.push_back(remove_item(tr_bpm("Remove SPU cache"), tr_bpm("Remove the SPU cache of %0?"), [actions, serial]() { actions->RemoveSPUCache(serial, false); }));
+				}
+
+				if (!rpcs3::utils::get_dir_list(rpcs3::utils::get_hdd1_cache_dir(), serial).empty())
+				{
+					items.push_back(remove_item(tr_bpm("Remove HDD1 cache"), tr_bpm("Remove the HDD1 cache of %0?"), [actions, serial]() { actions->RemoveHDD1Cache(serial, false); }));
+				}
+
+				items.push_back(remove_item(tr_bpm("Remove all caches"), tr_bpm("Remove all caches of %0?"), [actions, serial]() { actions->RemoveAllCaches(serial, false); }));
+
+				if (!fs::get_path_if_dir(rpcs3::utils::get_savestates_dir(serial)).empty())
+				{
+					items.push_back(remove_item(tr_bpm("Remove savestates"), tr_bpm("Remove all savestates of %0?"), [&win, actions, serial]()
+					{
+						actions->SetContentList(game_list_actions::content_type::SAVESTATES, {});
+						actions->RemoveContentList(serial, false);
+						win.library().refresh_stats();
+					}));
+				}
+			}
+
+			// Manage
+			items.push_back({ .label = tr_bpm("Manage"), .is_header = true });
+
+			{
+				list_item item;
+				item.label = tr_bpm("Path");
+				item.description = QString::fromStdString(game->info->path);
+				item.value = [path = QString::fromStdString(game->info->path)]() { return path; };
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Rename in game list");
+				item.description = tr_bpm("Changes the title shown for this game. Clear the text to use the original title.");
+				item.activate = [&win, game, qserial]()
+				{
+					const QString original = QString::fromStdString(game->info->name).simplified();
+
+					win.ask_text({
+						.title = tr_bpm("Rename Title"),
+						.description = QStringLiteral("%0\n%1").arg(original).arg(qserial),
+						.text = game->title,
+						.max_length = 128,
+						.accepted = [&win, original, qserial](const QString& text)
+						{
+							const QString new_title = text.simplified();
+							game_list_frame* list = win.game_list();
+
+							if (new_title.isEmpty() || new_title == original)
+							{
+								list->titles().erase(qserial);
+								win.get_persistent_settings()->RemoveValue(gui::persistent::titles, qserial);
+							}
+							else
+							{
+								list->titles().insert_or_assign(qserial, new_title);
+								win.get_persistent_settings()->SetValue(gui::persistent::titles, qserial, new_title);
+							}
+
+							list->Refresh(true);
+						},
+					});
+				};
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Reset time played");
+				item.activate = [&win, game, qserial]()
+				{
+					win.ask(tr_bpm("Confirm Reset"), tr_bpm("Reset time played?\n\n%0 [%1]").arg(game->title).arg(qserial), tr_bpm("Reset"), [&win, qserial]()
+					{
+						win.get_persistent_settings()->SetPlaytime(qserial, 0, false);
+						win.get_persistent_settings()->SetLastPlayed(qserial, 0, true);
+						win.game_list()->Refresh();
+					}, true);
+				};
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Hide game in game list");
+				item.description = tr_bpm("Hidden games can be shown again in the regular RPCS3 window.");
+				item.activate = [&win, game, qserial]()
+				{
+					win.ask(tr_bpm("Hide Game"), tr_bpm("Hide %0 in the game list?").arg(game->title), tr_bpm("Hide"), [&win, qserial]()
+					{
+						game_list_frame* list = win.game_list();
+						list->hidden_list().insert(qserial);
+						win.get_gui_settings()->SetValue(gui::gl_hidden_list, QStringList(list->hidden_list().values()));
+						win.pop_to_root();
+						list->Refresh();
+					});
+				};
+				items.push_back(std::move(item));
+			}
+
+			return items;
+		});
+
+		return page;
+	}
+
+	// Collections
+	std::unique_ptr<page> make_collections_page(window& win, const game_ptr& game)
+	{
+		auto page = std::make_unique<list_page>(win, tr_bpm("Collections"), game->title, game);
+		page->set_empty_text(tr_bpm("There are no collections yet."));
+
+		page->set_builder([&win, game]()
+		{
+			std::vector<list_item> items;
+			game_library& lib = win.library();
+
+			for (const QString& name : lib.collections())
+			{
+				list_item item;
+				item.label = name;
+				item.value = [&lib, name]() { return QString::number(lib.collection_games(name).size()); };
+				item.checked = [&lib, name, game]() { return lib.in_collection(name, game); };
+				item.change = [&lib, name, game](int) { lib.set_in_collection(name, game, !lib.in_collection(name, game)); };
+				items.push_back(std::move(item));
+			}
+
+			list_item create;
+			create.label = tr_bpm("New collection...");
+			create.description = tr_bpm("Creates a new collection and adds this game to it.");
+			create.activate = [&win, game]()
+			{
+				win.ask_text({
+					.title = tr_bpm("New Collection"),
+					.description = tr_bpm("Enter the name of the new collection."),
+					.max_length = 64,
+					.validate = [&win](const QString& text) -> QString
+					{
+						if (text.trimmed().isEmpty()) return tr_bpm("The name can't be empty.");
+						if (win.library().collections().contains(text.trimmed())) return tr_bpm("A collection with this name already exists.");
+						return {};
+					},
+					.accepted = [&win, game](const QString& text)
+					{
+						if (win.library().create_collection(text))
+						{
+							win.library().set_in_collection(text.trimmed(), game, true);
+						}
+					},
+				});
+			};
+			items.push_back(std::move(create));
+
+			return items;
+		});
+
+		return page;
+	}
+
+	// Patches
+	namespace
+	{
+		struct patch_ref
+		{
+			std::string hash;
+			std::string description;
+			std::string title;
+			std::string serial;
+			std::string version;
+			std::string group;
+		};
+
+		std::shared_ptr<patch_engine::patch_map> load_patch_map()
+		{
+			// Load the patches in the same order as they are applied on boot
+			auto map = std::make_shared<patch_engine::patch_map>();
+			const std::string patches_path = patch_engine::get_patches_path();
+
+			QStringList files;
+			files << "patch.yml" << "imported_patch.yml";
+			files << QDir(QString::fromStdString(patches_path)).entryList(QStringList() << "*_patch.yml");
+			files.removeDuplicates();
+
+			for (const QString& file : files)
+			{
+				patch_engine::load(*map, patches_path + file.toStdString());
+			}
+
+			return map;
+		}
+
+		QString patch_title_name(const std::string& title)
+		{
+			return title == patch_key::all ? tr_bpm("All Titles") : QString::fromStdString(title);
+		}
+
+		QString patch_serial_name(const std::string& serial, const std::string& version)
+		{
+			const QString s = serial == patch_key::all ? tr_bpm("All Serials") : QString::fromStdString(serial);
+			const QString v = version == patch_key::all ? tr_bpm("All Versions") : tr_bpm("Version %0").arg(QString::fromStdString(version));
+			return s + QStringLiteral("  |  ") + v;
+		}
+
+		// Patches that apply to every title come first, then the titles alphabetically
+		bool patch_title_less(const std::string& a, const std::string& b)
+		{
+			const bool a_all = a == patch_key::all;
+			const bool b_all = b == patch_key::all;
+			if (a_all != b_all) return a_all;
+			return QString::fromStdString(a).compare(QString::fromStdString(b), Qt::CaseInsensitive) < 0;
+		}
+
+		enum class patch_grouping
+		{
+			by_title,
+			by_serial,
+		};
+
+		std::unique_ptr<page> make_patch_list_page(window& win, const QString& subtitle, const game_ptr& game, std::shared_ptr<patch_engine::patch_map> map, std::vector<patch_ref> found, patch_grouping grouping)
+		{
+			auto page = std::make_unique<list_page>(win, tr_bpm("Patches"), subtitle, game);
+			page->set_empty_text(tr_bpm("There are no patches for this game and version.\nYou can download the latest patches in the Patch Manager of the regular RPCS3 window."));
+
+			const auto section_key = [grouping](const patch_ref& ref)
+			{
+				return grouping == patch_grouping::by_title ? ref.title : ref.serial + '\n' + ref.version;
+			};
+
+			std::sort(found.begin(), found.end(), [&](const patch_ref& a, const patch_ref& b)
+			{
+				if (grouping == patch_grouping::by_title)
+				{
+					// The patches of the game first, the ones for all titles below them
+					const bool a_all = a.title == patch_key::all, b_all = b.title == patch_key::all;
+					if (a_all != b_all) return b_all;
+					if (a.title != b.title) return patch_title_less(a.title, b.title);
+				}
+				else
+				{
+					// "All" first
+					const bool a_all = a.serial == patch_key::all, b_all = b.serial == patch_key::all;
+					if (a_all != b_all) return a_all;
+					if (a.serial != b.serial) return a.serial < b.serial;
+					const bool av_all = a.version == patch_key::all, bv_all = b.version == patch_key::all;
+					if (av_all != bv_all) return av_all;
+					if (a.version != b.version) return a.version < b.version;
+				}
+
+				if (a.description != b.description) return QString::fromStdString(a.description).compare(QString::fromStdString(b.description), Qt::CaseInsensitive) < 0;
+				return a.hash < b.hash;
+			});
+
+			auto refs = std::make_shared<std::vector<patch_ref>>(std::move(found));
+
+			const auto enabled_ref = [map](const patch_ref& ref) -> bool&
+			{
+				return (*map)[ref.hash].patch_info_map[ref.description].titles[ref.title][ref.serial][ref.version].enabled;
+			};
+
+			std::vector<list_item> items;
+			std::string current_section;
+			bool first = true;
+
+			for (usz i = 0; i < refs->size(); i++)
+			{
+				const patch_ref& ref = (*refs)[i];
+				const patch_engine::patch_info& info = (*map)[ref.hash].patch_info_map[ref.description];
+
+				if (const std::string key = section_key(ref); first || key != current_section)
+				{
+					first = false;
+					current_section = key;
+					items.push_back({ .label = grouping == patch_grouping::by_title ? patch_title_name(ref.title) : patch_serial_name(ref.serial, ref.version), .is_header = true });
+				}
+
+				list_item item;
+				item.label = QString::fromStdString(ref.description);
+
+				QStringList description;
+				if (grouping == patch_grouping::by_title) description << patch_serial_name(ref.serial, ref.version);
+				if (!info.author.empty()) description << tr_bpm("Author: %0").arg(QString::fromStdString(info.author));
+				if (!info.patch_version.empty()) description << tr_bpm("Patch version: %0").arg(QString::fromStdString(info.patch_version));
+				if (!ref.group.empty()) description << tr_bpm("Group: %0 (only one patch of a group can be enabled)").arg(QString::fromStdString(ref.group));
+				if (!info.notes.empty()) description << QString() << QString::fromStdString(info.notes).trimmed();
+				item.description = description.join('\n');
+
+				item.checked = [enabled_ref, refs, i]() { return enabled_ref((*refs)[i]); };
+				item.change = [enabled_ref, refs, i](int)
+				{
+					const patch_ref& ref = (*refs)[i];
+					bool& enabled = enabled_ref(ref);
+					enabled = !enabled;
+
+					if (enabled && !ref.group.empty())
+					{
+						for (usz j = 0; j < refs->size(); j++)
+						{
+							const patch_ref& other = (*refs)[j];
+							if (j != i && other.hash == ref.hash && other.group == ref.group && other.serial == ref.serial && other.version == ref.version)
+							{
+								enabled_ref(other) = false;
+							}
+						}
+					}
+				};
+
+				items.push_back(std::move(item));
+
+				for (const auto& [key, default_value] : info.default_config_values)
+				{
+					const auto config_ref = [map, refs, i, key]() -> patch_engine::patch_config_value&
+					{
+						const patch_ref& ref = (*refs)[i];
+						patch_engine::patch_info& patch = (*map)[ref.hash].patch_info_map[ref.description];
+						auto& values = patch.titles[ref.title][ref.serial][ref.version].config_values;
+
+						for (const auto& [k, v] : patch.default_config_values)
+						{
+							if (const auto it = values.find(k); it == values.end())
+							{
+								values[k] = v;
+							}
+							else if (!(it->second.type == v.type && it->second.min == v.min && it->second.max == v.max && it->second.allowed_values == v.allowed_values))
+							{
+								patch_engine::patch_config_value merged = v;
+								merged.set_and_check_value(it->second.value, k);
+								it->second = std::move(merged);
+							}
+						}
+
+						return values[key];
+					};
+
+					const auto format = [](const patch_engine::patch_config_value& v) -> QString
+					{
+						switch (v.type)
+						{
+						case patch_configurable_type::double_enum:
+						case patch_configurable_type::long_enum:
+							for (const auto& allowed : v.allowed_values)
+							{
+								if (allowed.value == v.value) return QString::fromStdString(allowed.label);
+							}
+							break;
+						case patch_configurable_type::long_range:
+							return QString::number(static_cast<s64>(v.value));
+						case patch_configurable_type::double_range:
+							break;
+						}
+
+						return QString::number(v.value, 'g', 6);
+					};
+
+					list_item value_item;
+					value_item.label = QStringLiteral("      ") + QString::fromStdString(key);
+					value_item.description = tr_bpm("A configurable value of \"%0\". It is used when the patch is enabled.").arg(QString::fromStdString(ref.description));
+					value_item.value = [config_ref, format]() { return format(config_ref()); };
+
+					const bool is_enum = default_value.type == patch_configurable_type::double_enum || default_value.type == patch_configurable_type::long_enum;
+
+					if (is_enum && !default_value.allowed_values.empty())
+					{
+						value_item.choices = [config_ref]()
+						{
+							std::vector<QString> result;
+							for (const auto& allowed : config_ref().allowed_values) result.push_back(QString::fromStdString(allowed.label));
+							return result;
+						};
+						value_item.chosen = [config_ref]()
+						{
+							const auto& v = config_ref();
+							for (usz j = 0; j < v.allowed_values.size(); j++)
+							{
+								if (v.allowed_values[j].value == v.value) return static_cast<int>(j);
+							}
+							return 0;
+						};
+						value_item.choose = [config_ref, key](int index)
+						{
+							auto& v = config_ref();
+							if (index >= 0 && static_cast<usz>(index) < v.allowed_values.size())
+							{
+								v.set_and_check_value(v.allowed_values[index].value, key);
+							}
+						};
+						value_item.change = [config_ref, key](int dir)
+						{
+							auto& v = config_ref();
+							const int count = static_cast<int>(v.allowed_values.size());
+							if (count <= 0) return;
+							int index = 0;
+							for (int j = 0; j < count; j++)
+							{
+								if (v.allowed_values[j].value == v.value) index = j;
+							}
+							v.set_and_check_value(v.allowed_values[((index + dir) % count + count) % count].value, key);
+						};
+					}
+					else
+					{
+						const bool is_long = default_value.type == patch_configurable_type::long_range;
+						const f64 range = default_value.max - default_value.min;
+						const f64 step = is_long ? 1.0 : (range > 0.0 ? std::max(0.01, std::pow(10.0, std::floor(std::log10(range))) / 10.0) : 0.1);
+
+						value_item.change = [config_ref, key, step](int dir)
+						{
+							auto& v = config_ref();
+							v.set_and_check_value(std::clamp(v.value + dir * step, v.min, v.max), key);
+						};
+
+						if (range > 0.0)
+						{
+							value_item.slider = [config_ref]()
+							{
+								const auto& v = config_ref();
+								return v.max > v.min ? (v.value - v.min) / (v.max - v.min) : 0.0;
+							};
+						}
+					}
+
+					items.push_back(std::move(value_item));
+				}
+			}
+
+			page->set_items(std::move(items));
+			page->set_on_close([map]()
+			{
+				patch_engine::save_config(*map);
+			});
+
+			return page;
+		}
+
+		std::unique_ptr<page> make_patch_titles_page(window& win)
+		{
+			auto page = std::make_unique<list_page>(win, tr_bpm("Game Patches"), tr_bpm("All patches"));
+			page->set_empty_text(tr_bpm("There are no patches.\nYou can download the latest patches in the Patch Manager of the regular RPCS3 window."));
+
+			auto map = load_patch_map();
+
+			page->set_builder([&win, map]()
+			{
+				const auto& current = map;
+				std::map<std::string, std::pair<u32, u32>> counts; // Title -> patches, enabled patches
+
+				for (const auto& [hash, container] : *current)
+				{
+					for (const auto& [description, info] : container.patch_info_map)
+					{
+						for (const auto& [title, serials] : info.titles)
+						{
+							auto& [count, enabled] = counts[title];
+
+							for (const auto& [serial, versions] : serials)
+							{
+								for (const auto& [version, config] : versions)
+								{
+									count++;
+									if (config.enabled) enabled++;
+								}
+							}
+						}
+					}
+				}
+
+				std::vector<std::string> names;
+				names.reserve(counts.size());
+				for (const auto& [title, c] : counts) names.push_back(title);
+				std::sort(names.begin(), names.end(), patch_title_less);
+
+				std::vector<list_item> items;
+				bool all_header = false;
+				bool games_header = false;
+
+				for (const std::string& title : names)
+				{
+					const bool is_all = title == patch_key::all;
+
+					if (is_all && !std::exchange(all_header, true))
+					{
+						items.push_back({ .label = tr_bpm("Global"), .is_header = true });
+					}
+					else if (!is_all && !std::exchange(games_header, true))
+					{
+						items.push_back({ .label = tr_bpm("Games"), .is_header = true });
+					}
+
+					const u32 count = counts[title].first;
+					const u32 enabled = counts[title].second;
+
+					list_item item;
+					item.label = patch_title_name(title);
+					item.description = is_all ? tr_bpm("Patches that can be applied to any game.") : QString();
+					item.value = [count, enabled]() { return enabled ? tr_bpm("%0 of %1 enabled").arg(enabled).arg(count) : tr_bpm("%0 patches").arg(count); };
+					item.opens_page = true;
+					item.activate = [&win, map, title]()
+					{
+						std::vector<patch_ref> found;
+
+						for (const auto& [hash, container] : *map)
+						{
+							for (const auto& [description, info] : container.patch_info_map)
+							{
+								if (const auto it = info.titles.find(title); it != info.titles.cend())
+								{
+									for (const auto& [serial, versions] : it->second)
+										for (const auto& [version, config] : versions)
+											found.push_back({ hash, description, title, serial, version, info.patch_group });
+								}
+							}
+						}
+
+						win.push_page(make_patch_list_page(win, patch_title_name(title), nullptr, map, std::move(found), patch_grouping::by_serial));
+					};
+					items.push_back(std::move(item));
+				}
+
+				return items;
+			});
+
+			return page;
+		}
+	}
+
+	std::unique_ptr<page> make_patches_page(window& win, const game_ptr& game)
+	{
+		if (!game)
+		{
+			return make_patch_titles_page(win);
+		}
+
+		auto map = load_patch_map();
+
+		const std::string& serial = game->info->serial;
+		const std::string& app_version = game->info->app_ver;
+
+		std::vector<patch_ref> found;
+
+		for (const auto& [hash, container] : *map)
+		{
+			for (const auto& [description, info] : container.patch_info_map)
+			{
+				for (const auto& [title, serials] : info.titles)
+				{
+					for (const auto& [patch_serial, versions] : serials)
+					{
+						if (patch_serial != serial && patch_serial != patch_key::all)
+						{
+							continue;
+						}
+
+						for (const auto& [version, config] : versions)
+						{
+							if (version == app_version || version == patch_key::all)
+							{
+								found.push_back({ hash, description, title, patch_serial, version, info.patch_group });
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return make_patch_list_page(win, game->title, game, std::move(map), std::move(found), patch_grouping::by_title);
+	}
+}

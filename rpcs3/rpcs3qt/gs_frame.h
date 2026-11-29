@@ -47,12 +47,16 @@ private:
 	u32 m_hide_mouse_idletime = 2000; // ms
 	bool m_flip_showed_frame = false;
 	bool m_start_games_fullscreen = false;
+	bool m_embedded = false;
 	bool m_ignore_stop_events = false;
 
 	std::shared_ptr<utils::video_encoder> m_video_encoder{};
 
 public:
-	explicit gs_frame(QScreen* screen, const QRect& geometry, const QIcon& appIcon, std::shared_ptr<gui_settings> gui_settings, bool force_fullscreen);
+	// With "embed_parent" the game is shown inside another window (Big Picture Mode) instead of its own window
+	explicit gs_frame(QScreen* screen, const QRect& geometry, const QIcon& appIcon, std::shared_ptr<gui_settings> gui_settings, bool force_fullscreen, QWindow* embed_parent = nullptr);
+
+	bool is_embedded() const { return m_embedded; }
 	~gs_frame();
 
 	video_renderer renderer() const override { return m_renderer; };

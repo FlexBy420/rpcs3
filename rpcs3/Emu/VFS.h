@@ -9,6 +9,9 @@ struct vfs_directory;
 
 namespace vfs
 {
+	// True if the VFS was set up (by Emu.Init() or a boot). It is torn down when a game stops.
+	bool is_initialized();
+
 	// Mount VFS device
 	bool mount(std::string_view vpath, std::string_view path, bool is_dir = true);
 

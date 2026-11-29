@@ -5,6 +5,7 @@
 #include "permissions.h"
 #include "welcome_dialog.h"
 #include "main_window.h"
+#include "big_picture/bpm_window.h"
 #include "emu_settings.h"
 #include "gui_settings.h"
 #include "persistent_settings.h"
@@ -236,7 +237,15 @@ int gui_application::exec()
 	{
 		if (m_main_window)
 		{
-			m_main_window->show();
+			if (!m_with_cli_boot && (m_start_big_picture || g_cfg.misc.start_big_picture_mode))
+			{
+				// Big Picture Mode replaces the main window
+				m_main_window->OpenBigPicture(true);
+			}
+			else
+			{
+				m_main_window->show();
+			}
 		}
 
 #ifdef __APPLE__
@@ -590,6 +599,11 @@ void gui_application::InitializeConnects()
 	connect(this, &gui_application::RequestCallFromMainThread, this, &gui_application::CallFromMainThread);
 }
 
+bool gui_application::is_headless_cache_build() const
+{
+	return Emu.GetBootMode() == boot_mode::cache_builder && m_main_window && m_main_window->IsBigPictureActive();
+}
+
 std::unique_ptr<gs_frame> gui_application::get_gs_frame()
 {
 	// Load AppIcon
@@ -676,6 +690,17 @@ std::unique_ptr<gs_frame> gui_application::get_gs_frame()
 		}
 	}
 
+	// Games launched from Big Picture Mode are shown on the same screen
+	if (m_main_window)
+	{
+		if (QScreen* bpm_screen = m_main_window->GetBigPictureScreen())
+		{
+			screen = bpm_screen;
+			screen_index = static_cast<int>(screens().indexOf(screen));
+			base_geometry = screen->geometry();
+		}
+	}
+
 	// Fallback to the screen of the main window. Use the primary screen as last resort.
 	if (!screen)
 	{
@@ -701,23 +726,41 @@ std::unique_ptr<gs_frame> gui_application::get_gs_frame()
 
 	gs_frame* frame = nullptr;
 
+	// Games launched from Big Picture Mode always start in full-screen mode
+	const bool force_fullscreen = m_start_games_fullscreen || (m_main_window && m_main_window->IsBigPictureActive());
+
+	// Big Picture Mode can show the game inside its own window
+	QWindow* embed_parent = m_main_window ? m_main_window->GetBigPictureGameHost() : nullptr;
+
+	if (embed_parent)
+	{
+		// Start outside of the visible area. Big Picture Mode shows the game once it finished loading.
+		frame_geometry = QRect(QPoint(embed_parent->width(), 0), embed_parent->size());
+		gui_log.notice("gui_application: showing the game inside Big Picture Mode");
+	}
+
 	switch (g_cfg.video.renderer.get())
 	{
 	case video_renderer::opengl:
 	{
-		frame = new gl_gs_frame(screen, frame_geometry, app_icon, m_gui_settings, m_start_games_fullscreen);
+		frame = new gl_gs_frame(screen, frame_geometry, app_icon, m_gui_settings, force_fullscreen, embed_parent);
 		break;
 	}
 	case video_renderer::null:
 	case video_renderer::vulkan:
 	{
-		frame = new gs_frame(screen, frame_geometry, app_icon, m_gui_settings, m_start_games_fullscreen);
+		frame = new gs_frame(screen, frame_geometry, app_icon, m_gui_settings, force_fullscreen, embed_parent);
 		break;
 	}
 	}
 
 	m_game_window = frame;
 	ensure(m_game_window);
+
+	if (embed_parent)
+	{
+		m_main_window->SetBigPictureGameWindow(frame);
+	}
 
 #ifdef _WIN32
 	if (!m_show_gui)
@@ -779,8 +822,15 @@ void gui_application::create_callbacks()
 		RequestCallFromMainThread(std::move(func), wake_up);
 	};
 
-	g_emu_callbacks.init_gs_render = [](utils::serial* ar)
+	g_emu_callbacks.init_gs_render = [this](utils::serial* ar)
 	{
+		if (is_headless_cache_build())
+		{
+			// Big Picture Mode shows the progress itself. Don't open a game window just to compile the caches.
+			gui_log.notice("Building caches for Big Picture Mode without a game window");
+			g_cfg.video.renderer.set(video_renderer::null);
+		}
+
 		rsx::create_render_thread(ar);
 	};
 
@@ -834,7 +884,52 @@ void gui_application::create_callbacks()
 		}
 	};
 
-	g_emu_callbacks.get_gs_frame = [this]() -> std::unique_ptr<GSFrameBase> { return get_gs_frame(); };
+	g_emu_callbacks.open_home_menu = [this](bool quick_menu, std::function<void()> on_close) -> bool
+	{
+		// Games started from Big Picture Mode use its home menu
+		if (!bpm::window::handles_home_menu())
+		{
+			return false;
+		}
+
+		Emu.CallFromMainThread([this, quick_menu, on_close = std::move(on_close)]()
+		{
+			if (!m_main_window || !m_main_window->OpenBigPictureHomeMenu(quick_menu, on_close))
+			{
+				on_close();
+			}
+		}, nullptr, false);
+
+		return true;
+	};
+
+	g_emu_callbacks.on_frame_captured = [this](std::vector<u8>&& data, u32 width, u32 height, bool is_bgra)
+	{
+		if (!width || !height || data.size() < usz{width} * height * 4)
+		{
+			return;
+		}
+
+		QImage image = QImage(data.data(), width, height, width * 4, is_bgra ? QImage::Format_RGB32 : QImage::Format_RGBX8888).copy();
+
+		Emu.CallFromMainThread([this, image = std::move(image)]()
+		{
+			if (m_main_window)
+			{
+				m_main_window->SetBigPictureGameFrame(image);
+			}
+		}, nullptr, false);
+	};
+
+	g_emu_callbacks.get_gs_frame = [this]() -> std::unique_ptr<GSFrameBase>
+	{
+		if (is_headless_cache_build())
+		{
+			return {};
+		}
+
+		return get_gs_frame();
+	};
 	g_emu_callbacks.replace_gs_frame = [this]() -> std::unique_ptr<GSFrameBase>
 	{
 		// Close and reopen the game window

@@ -4,6 +4,7 @@
 #include "util/shared_ptr.hpp"
 
 #include <functional>
+#include <vector>
 
 enum class localized_string_id;
 
@@ -59,6 +60,8 @@ struct emu_callbacks
 	std::function<std::unique_ptr<class video_source>()> make_video_source;
 	std::function<void(bool)> enable_gamemode;
 	std::function<std::string(const std::string&)> get_database_config;
+	std::function<bool(bool quick_menu, std::function<void()>)> open_home_menu;
+	std::function<void(std::vector<u8>&& data, u32 width, u32 height, bool is_bgra)> on_frame_captured;
 };
 
 extern emu_callbacks g_emu_callbacks;

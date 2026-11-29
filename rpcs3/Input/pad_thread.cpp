@@ -27,6 +27,7 @@
 #include "Emu/Io/PadHandler.h"
 #include "Emu/Io/pad_config.h"
 #include "Emu/System.h"
+#include "Emu/emu_callbacks.h"
 #include "Emu/system_config.h"
 #include "Emu/RSX/Overlays/HomeMenu/overlay_home_menu.h"
 #include "Emu/RSX/Overlays/overlay_message.h"
@@ -40,6 +41,8 @@ LOG_CHANNEL(sys_log, "SYS");
 
 extern void pad_state_notify_state_change(usz index, u32 state);
 extern bool is_input_allowed();
+extern atomic_t<bool> g_frontend_home_menu_open;
+extern atomic_t<bool> g_frontend_asked_for_frame;
 extern std::string g_input_config_override;
 
 namespace pad
@@ -74,11 +77,13 @@ pad_thread::pad_thread(void* curthread, void* curwindow, std::string_view title_
 	pad::g_title_id = title_id;
 	pad::g_pad_thread = this;
 	pad::g_started = false;
+	g_frontend_home_menu_open = false;
 }
 
 pad_thread::~pad_thread()
 {
 	pad::g_pad_thread = nullptr;
+	g_frontend_home_menu_open = false;
 
 #ifdef HAVE_OPENXR
 	openxr::set_consumer(openxr::consumer::pad_thread, false);
@@ -703,6 +708,22 @@ void pad_thread::operator()()
 		if (!is_vsh && !m_home_menu_open && Emu.IsRunning())
 		{
 			bool ps_button_pressed = false;
+			bool quick_menu_pressed = false;
+
+			// The extra menu buttons of Big Picture Mode
+			for (usz i = 0; i < m_pads.size(); i++)
+			{
+				if (i > 0 && g_cfg.io.lock_overlay_input_to_player_one)
+					break;
+
+				const auto& pad = m_pads[i];
+
+				if (!pad->is_connected())
+					continue;
+
+				ps_button_pressed |= pad->is_special_button_pressed(pad->m_bpm_menu_button_index);
+				quick_menu_pressed |= pad->is_special_button_pressed(pad->m_bpm_quick_menu_button_index);
+			}
 
 			for (usz i = 0; i < m_pads.size() && !ps_button_pressed; i++)
 			{
@@ -735,14 +756,22 @@ void pad_thread::operator()()
 			// Make sure we call this function only once per button press
 			if ((ps_button_pressed && !m_ps_button_pressed) || pad::g_home_menu_requested.exchange(false))
 			{
-				open_home_menu();
+				open_home_menu(false);
+			}
+			else if (quick_menu_pressed && !m_quick_menu_button_pressed)
+			{
+				if (g_emu_callbacks.open_home_menu)
+				{
+					open_home_menu(true);
+				}
 			}
 
 			m_ps_button_pressed = ps_button_pressed;
+			m_quick_menu_button_pressed = quick_menu_pressed;
 		}
 
 		// Handle paused emulation (if triggered by home menu).
-		if (m_home_menu_open && g_cfg.misc.pause_during_home_menu)
+		if (m_home_menu_open && (g_cfg.misc.pause_during_home_menu || g_frontend_home_menu_open))
 		{
 			// Reset resume control if the home menu is open
 			m_resume_emulation_flag = false;
@@ -958,13 +987,59 @@ extern bool send_open_home_menu_cmds();
 extern void send_close_home_menu_cmds();
 extern bool close_osk_from_ps_button();
 
-void pad_thread::open_home_menu()
+void pad_thread::open_home_menu(bool quick_menu)
 {
 	// Check if the OSK is open and can be closed
 	if (!close_osk_from_ps_button())
 	{
 		rsx::overlays::queue_message(get_localized_string(localized_string_id::CELL_OSK_DIALOG_BUSY));
 		return;
+	}
+
+	if (g_emu_callbacks.open_home_menu)
+	{
+		if (m_home_menu_open.exchange(true))
+		{
+			return;
+		}
+
+		if (!send_open_home_menu_cmds())
+		{
+			m_home_menu_open = false;
+			return;
+		}
+
+		g_frontend_home_menu_open = true;
+		SetIntercepted(true);
+		g_frontend_asked_for_frame = true;
+
+		const bool opened = g_emu_callbacks.open_home_menu(quick_menu, []()
+		{
+			input_log.notice("closing the home menu of the front-end");
+
+			g_frontend_home_menu_open = false;
+			send_close_home_menu_cmds();
+
+			std::lock_guard lock(pad::g_pad_mutex);
+
+			if (pad_thread* handler = pad::get_pad_thread(true))
+			{
+				handler->SetIntercepted(false);
+				handler->m_home_menu_open = false;
+			}
+		});
+
+		if (opened)
+		{
+			input_log.notice("opened the home menu of the front-end");
+			return;
+		}
+
+		g_frontend_home_menu_open = false;
+		g_frontend_asked_for_frame = false;
+		SetIntercepted(false);
+		send_close_home_menu_cmds();
+		m_home_menu_open = false;
 	}
 
 	if (auto manager = g_fxo->try_get<rsx::overlays::display_manager>())

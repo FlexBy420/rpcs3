@@ -83,6 +83,8 @@ public:
 	game_compatibility* GetGameCompatibility() const { return ensure(m_game_compat); }
 	config_database* GetConfigDatabase() const { return ensure(m_config_db); }
 	const std::vector<game_info>& GetGameInfo() const { return m_game_data; }
+	bool IsInitialRefreshDone() const { return m_initial_refresh_done; }
+	void SetShowProgressDialog(bool show);
 	std::shared_ptr<game_list_actions> actions() const { return m_game_list_actions; }
 	std::shared_ptr<gui_settings> get_gui_settings() const { return m_gui_settings; }
 	std::shared_ptr<emu_settings> get_emu_settings() const { return m_emu_settings; }
@@ -194,6 +196,7 @@ private:
 	Qt::SortOrder m_col_sort_order{};
 	int m_sort_column{};
 	bool m_initial_refresh_done = false;
+	bool m_show_progress_dialog = true;
 	std::map<QString, QString> m_notes;
 	std::map<QString, QString> m_titles;
 
