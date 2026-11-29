@@ -1903,9 +1903,9 @@ namespace bpm
 							{
 								if (const auto it = info.titles.find(title); it != info.titles.cend())
 								{
-									for (const auto& [serial, versions] : it->second)
-										for (const auto& [version, config] : versions)
-											found.push_back({ hash, description, title, serial, version, info.patch_group });
+									for (const auto& serial_entry : it->second)
+										for (const auto& version_entry : serial_entry.second)
+											found.push_back({ hash, description, title, serial_entry.first, version_entry.first, info.patch_group });
 								}
 							}
 						}

@@ -384,10 +384,12 @@ namespace bpm
 		dirs.push_back(std::string(DATADIR) + "/Icons/ui/");
 #endif
 		dirs.push_back("Icons/ui/");
+#ifndef _WIN32
 		if (const std::string& resources_dir = fs::get_resources_dir(); !resources_dir.empty())
 		{
 			dirs.push_back(resources_dir + "Icons/ui/");
 		}
+#endif
 		if (const std::string& executable_dir = fs::get_real_executable_dir(); !executable_dir.empty())
 		{
 			dirs.push_back(executable_dir + "/Icons/ui/");
