@@ -267,7 +267,7 @@ namespace bpm
 
 		if (const QImage& logo = m_window.logo(); !logo.isNull())
 		{
-			left += 34.0 * logo.width() / logo.height() + 32;
+			left += metrics::logo_height * logo.width() / logo.height() + 32;
 		}
 
 		const qreal right = tabs_left - 32;

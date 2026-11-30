@@ -420,7 +420,7 @@ namespace bpm
 		if (saves.games.empty())
 		{
 			p.setFont(make_font(22));
-			draw_text_shadowed(p, QRectF(metrics::margin, saves_top, width, 40), Qt::AlignLeft | Qt::AlignVCenter,
+			draw_text_shadowed(p, QRectF(metrics::margin, saves_header_y + 38, width, 32), Qt::AlignLeft | Qt::AlignVCenter,
 				QCoreApplication::translate("bpm", "No savestates yet. Use \"Save State\" in the home menu while playing to continue later from here."), colors::text_dim);
 		}
 		else

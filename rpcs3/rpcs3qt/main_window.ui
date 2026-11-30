@@ -1178,7 +1178,7 @@
      <normaloff>:/Icons/big_picture.png</normaloff>:/Icons/big_picture.png</iconset>
    </property>
    <property name="text">
-    <string>BPM</string>
+    <string>Big Picture</string>
    </property>
    <property name="toolTip">
     <string>Open Big Picture Mode</string>

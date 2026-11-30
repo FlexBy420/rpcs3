@@ -34,6 +34,7 @@ namespace bpm
 	static constexpr qreal xmb_item_pitch = 130.0;
 
 	static constexpr qreal list_row_h = 84.0;
+	static constexpr qreal list_top = view_top - 16.0;
 
 	static qreal lerp(qreal a, qreal b, qreal t)
 	{
@@ -746,7 +747,7 @@ namespace bpm
 	void library_page::paint_list(QPainter& p, const QSizeF& size)
 	{
 		const qreal view_bottom = size.height() - metrics::bottom_bar_height - 10.0;
-		const qreal view_h = view_bottom - view_top;
+		const qreal view_h = view_bottom - list_top;
 		const qreal list_w = size.width() - 2 * metrics::margin;
 
 		// Keep the selection visible
@@ -759,16 +760,21 @@ namespace bpm
 		}
 
 		p.save();
-		p.setClipRect(QRectF(0, view_top - 10, size.width(), view_h + 20));
+		p.setClipRect(QRectF(0, list_top - 10, size.width(), view_h + 20));
 
 		const QFont title_font = make_font(26, QFont::DemiBold);
 		const QFont info_font = make_font(20);
+
+		// Center the two lines of text inside the row
+		const qreal title_line_h = QFontMetricsF(title_font).height();
+		const qreal info_line_h = QFontMetricsF(info_font).height();
+		constexpr qreal line_gap = 2.0;
 
 		const usz first = static_cast<usz>(std::max(0.0, m_scroll / list_row_h - 1));
 
 		for (usz i = first; i < m_games.size(); i++)
 		{
-			const qreal y = view_top + i * list_row_h - m_scroll;
+			const qreal y = list_top + i * list_row_h - m_scroll;
 
 			if (y > view_bottom)
 			{
@@ -797,15 +803,17 @@ namespace bpm
 			const QString playtime = game_library::format_playtime(game->playtime_ms);
 			const qreal right_w = std::max(text_width(p, info_font, last), text_width(p, info_font, playtime)) + 8;
 			p.setPen(dim);
-			p.drawText(QRectF(row.right() - right_w - 24, row.top(), right_w, row.height() / 2 + 4), Qt::AlignRight | Qt::AlignBottom, last);
-			p.drawText(QRectF(row.right() - right_w - 24, row.center().y() + 4, right_w, row.height() / 2 - 4), Qt::AlignRight | Qt::AlignTop, playtime);
+			const qreal right_top = row.center().y() - (2 * info_line_h + line_gap) / 2;
+			p.drawText(QRectF(row.right() - right_w - 24, right_top, right_w, info_line_h), Qt::AlignRight | Qt::AlignVCenter, last);
+			p.drawText(QRectF(row.right() - right_w - 24, right_top + info_line_h + line_gap, right_w, info_line_h), Qt::AlignRight | Qt::AlignVCenter, playtime);
 
 			const qreal text_x = icon_rect.right() + 24;
 			const qreal text_w = row.right() - right_w - 48 - text_x;
 
 			p.setFont(title_font);
 			p.setPen(fg);
-			p.drawText(QRectF(text_x, row.top(), text_w, row.height() / 2 + 6), Qt::AlignLeft | Qt::AlignBottom, elide_text(p, title_font, game->title, text_w));
+			const qreal text_top = row.center().y() - (title_line_h + line_gap + info_line_h) / 2;
+			p.drawText(QRectF(text_x, text_top, text_w, title_line_h), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, title_font, game->title, text_w));
 
 			QString info = game->serial + QStringLiteral("  |  ") + game->info->localized_category + (game->savestate.empty() ? QString() : QStringLiteral("  |  ") + QCoreApplication::translate("bpm", "Savestate"));
 
@@ -816,7 +824,7 @@ namespace bpm
 
 			p.setFont(info_font);
 			p.setPen(dim);
-			p.drawText(QRectF(text_x, row.center().y() + 6, text_w, row.height() / 2 - 6), Qt::AlignLeft | Qt::AlignTop, elide_text(p, info_font, info, text_w));
+			p.drawText(QRectF(text_x, text_top + title_line_h + line_gap, text_w, info_line_h), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, info_font, info, text_w));
 		}
 
 		p.restore();

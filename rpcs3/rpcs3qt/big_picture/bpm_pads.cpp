@@ -4,10 +4,12 @@
 #include "bpm_window.h"
 
 #include "rpcs3qt/game_list_frame.h"
+#include "rpcs3qt/tooltips.h"
 #include "Emu/Io/PadHandler.h"
 #include "Emu/Io/pad_config.h"
 #include "Input/keyboard_pad_handler.h"
 #include "Input/pad_thread.h"
+#include "Input/product_info.h"
 
 #include <QCoreApplication>
 #include <QKeyEvent>
@@ -79,8 +81,87 @@ namespace bpm
 				{ QT_TRANSLATE_NOOP("bpm", "Special Buttons"), QT_TRANSLATE_NOOP("bpm", "Pressure Intensity"), &cfg_pad::pressure_intensity_button },
 				{ QT_TRANSLATE_NOOP("bpm", "Special Buttons"), QT_TRANSLATE_NOOP("bpm", "Analog Limiter"), &cfg_pad::analog_limiter_button },
 				{ QT_TRANSLATE_NOOP("bpm", "Special Buttons"), QT_TRANSLATE_NOOP("bpm", "Orientation Reset"), &cfg_pad::orientation_reset_button },
+				{ QT_TRANSLATE_NOOP("bpm", "Skateboard"), QT_TRANSLATE_NOOP("bpm", "IR Nose"), &cfg_pad::ir_nose },
+				{ QT_TRANSLATE_NOOP("bpm", "Skateboard"), QT_TRANSLATE_NOOP("bpm", "IR Tail"), &cfg_pad::ir_tail },
+				{ QT_TRANSLATE_NOOP("bpm", "Skateboard"), QT_TRANSLATE_NOOP("bpm", "IR Left"), &cfg_pad::ir_left },
+				{ QT_TRANSLATE_NOOP("bpm", "Skateboard"), QT_TRANSLATE_NOOP("bpm", "IR Right"), &cfg_pad::ir_right },
+				{ QT_TRANSLATE_NOOP("bpm", "Skateboard"), QT_TRANSLATE_NOOP("bpm", "Tilt Left"), &cfg_pad::tilt_left },
+				{ QT_TRANSLATE_NOOP("bpm", "Skateboard"), QT_TRANSLATE_NOOP("bpm", "Tilt Right"), &cfg_pad::tilt_right },
 			};
 			return table;
+		}
+
+		static bool is_skateboard_binding(cfg::string cfg_pad::* entry)
+		{
+			return entry == &cfg_pad::ir_nose || entry == &cfg_pad::ir_tail || entry == &cfg_pad::ir_left ||
+				entry == &cfg_pad::ir_right || entry == &cfg_pad::tilt_left || entry == &cfg_pad::tilt_right;
+		}
+
+		struct device_class_desc
+		{
+			u32 id;
+			const char* name;
+		};
+
+		const std::vector<device_class_desc>& device_class_table()
+		{
+			static const std::vector<device_class_desc> table =
+			{
+				{ CELL_PAD_PCLASS_TYPE_STANDARD, QT_TRANSLATE_NOOP("pad_settings_dialog", "Standard (Pad)") },
+				{ CELL_PAD_PCLASS_TYPE_GUITAR, QT_TRANSLATE_NOOP("pad_settings_dialog", "Guitar") },
+				{ CELL_PAD_PCLASS_TYPE_DRUM, QT_TRANSLATE_NOOP("pad_settings_dialog", "Drum") },
+				{ CELL_PAD_PCLASS_TYPE_DJ, QT_TRANSLATE_NOOP("pad_settings_dialog", "DJ") },
+				{ CELL_PAD_PCLASS_TYPE_DANCEMAT, QT_TRANSLATE_NOOP("pad_settings_dialog", "Dance Mat") },
+				{ CELL_PAD_PCLASS_TYPE_NAVIGATION, QT_TRANSLATE_NOOP("pad_settings_dialog", "PS Move Navigation") },
+				{ CELL_PAD_PCLASS_TYPE_SKATEBOARD, QT_TRANSLATE_NOOP("pad_settings_dialog", "Skateboard") },
+				{ CELL_PAD_FAKE_TYPE_GUNCON3, QT_TRANSLATE_NOOP("pad_settings_dialog", "GunCon 3") },
+				{ CELL_PAD_FAKE_TYPE_TOP_SHOT_ELITE, QT_TRANSLATE_NOOP("pad_settings_dialog", "Top Shot Elite") },
+				{ CELL_PAD_FAKE_TYPE_TOP_SHOT_FEARMASTER, QT_TRANSLATE_NOOP("pad_settings_dialog", "Top Shot Fearmaster") },
+				{ CELL_PAD_FAKE_TYPE_GAMETABLET, QT_TRANSLATE_NOOP("pad_settings_dialog", "uDraw GameTablet") },
+				{ CELL_PAD_FAKE_TYPE_COPILOT_1, QT_TRANSLATE_NOOP("pad_settings_dialog", "Copilot for Player 1") },
+				{ CELL_PAD_FAKE_TYPE_COPILOT_2, QT_TRANSLATE_NOOP("pad_settings_dialog", "Copilot for Player 2") },
+				{ CELL_PAD_FAKE_TYPE_COPILOT_3, QT_TRANSLATE_NOOP("pad_settings_dialog", "Copilot for Player 3") },
+				{ CELL_PAD_FAKE_TYPE_COPILOT_4, QT_TRANSLATE_NOOP("pad_settings_dialog", "Copilot for Player 4") },
+				{ CELL_PAD_FAKE_TYPE_COPILOT_5, QT_TRANSLATE_NOOP("pad_settings_dialog", "Copilot for Player 5") },
+				{ CELL_PAD_FAKE_TYPE_COPILOT_6, QT_TRANSLATE_NOOP("pad_settings_dialog", "Copilot for Player 6") },
+				{ CELL_PAD_FAKE_TYPE_COPILOT_7, QT_TRANSLATE_NOOP("pad_settings_dialog", "Copilot for Player 7") },
+			};
+			return table;
+		}
+
+		static QString product_name(::input::product_type type)
+		{
+			const auto tr = [](const char* text, const char* disambiguation)
+			{
+				return QCoreApplication::translate("pad_settings_dialog", text, disambiguation);
+			};
+
+			switch (type)
+			{
+			case ::input::product_type::playstation_3_controller: return tr("PS3 Controller", "PlayStation 3 Controller");
+			case ::input::product_type::dance_dance_revolution_mat: return tr("Dance Dance Revolution", "Dance Dance Revolution Mat");
+			case ::input::product_type::dj_hero_turntable: return tr("DJ Hero Turntable", "DJ Hero Turntable");
+			case ::input::product_type::harmonix_rockband_drum_kit: return tr("Rock Band", "Harmonix Rock Band Drum Kit");
+			case ::input::product_type::harmonix_rockband_drum_kit_2: return tr("Rock Band Pro", "Harmonix Rock Band Pro-Drum Kit");
+			case ::input::product_type::harmonix_rockband_guitar: return tr("Rock Band", "Harmonix Rock Band Guitar");
+			case ::input::product_type::red_octane_gh_drum_kit: return tr("Guitar Hero", "RedOctane Guitar Hero Drum Kit");
+			case ::input::product_type::red_octane_gh_guitar: return tr("Guitar Hero", "RedOctane Guitar Hero Guitar");
+			case ::input::product_type::rock_revolution_drum_kit: return tr("Rock Revolution", "Rock Revolution Drum Controller");
+			case ::input::product_type::ps_move_navigation: return tr("PS Move Navigation", "PS Move Navigation Controller");
+			case ::input::product_type::ride_skateboard: return tr("RIDE Skateboard", "Tony Hawk RIDE Skateboard Controller");
+			case ::input::product_type::guncon_3: return tr("GunCon 3", "GunCon 3 Controller");
+			case ::input::product_type::top_shot_elite: return tr("Top Shot Elite", "Top Shot Elite Controller");
+			case ::input::product_type::top_shot_fearmaster: return tr("Top Shot Fearmaster", "Top Shot Fearmaster Controller");
+			case ::input::product_type::udraw_gametablet: return tr("uDraw GameTablet", "uDraw GameTablet Controller");
+			}
+
+			return {};
+		}
+
+		// The Qt tooltips use HTML line breaks
+		static QString plain_tooltip(const QString& text)
+		{
+			return QString(text).replace(QStringLiteral("<br>"), QStringLiteral("\n"));
 		}
 
 		class pad_settings_page : public list_page
@@ -240,6 +321,7 @@ namespace bpm
 				else if (m_testing)
 				{
 					poll_preview();
+					poll_motion();
 
 					const bool held = std::any_of(m_live_buttons.cbegin(), m_live_buttons.cend(), [](const auto& entry) { return entry.second > 0; });
 					m_exit_hold = held ? m_exit_hold + dt : 0.0;
@@ -337,6 +419,8 @@ namespace bpm
 				m_live_first = true;
 				m_live_buttons.clear();
 				m_live_values = {};
+				m_motion_values = { DEFAULT_MOTION_X, DEFAULT_MOTION_Y, DEFAULT_MOTION_Z, DEFAULT_MOTION_G };
+				m_motion_live = false;
 				m_exit_hold = 0.0;
 			}
 
@@ -627,7 +711,7 @@ namespace bpm
 
 					p.setFont(make_font(18, QFont::Bold));
 					p.setPen(colors::text_dim);
-					p.drawText(QRectF(bar.left(), bar.top() - 34, bar.width(), 28), Qt::AlignCenter, live ? QStringLiteral("%0  %1%").arg(label).arg(static_cast<int>(value * 100)) : label);
+					p.drawText(QRectF(bar.center().x() - 100, bar.top() - 34, 200, 28), Qt::AlignCenter | Qt::TextDontClip, live ? QStringLiteral("%0  %1%").arg(label).arg(static_cast<int>(std::round(value * 100))) : label);
 				};
 
 				const auto stick = [&](qreal cx, qreal cy, int x_index, int y_index, cfg::string cfg_pad::* click, std::initializer_list<cfg::string cfg_pad::*> directions)
@@ -698,6 +782,140 @@ namespace bpm
 				}
 
 				p.drawText(status_rect, Qt::AlignCenter, status);
+
+				if (m_testing && has_motion_preview())
+				{
+					paint_motion(p, QPointF(origin.x() + draw_size.width() + 70, origin.y() + 30));
+				}
+
+				p.restore();
+			}
+
+			bool has_motion_preview() const
+			{
+				return has_preview() && m_handler->has_motion();
+			}
+
+			std::string motion_device() const
+			{
+#ifdef HAVE_LIBEVDEV
+				// evdev reads the motion sensors from a separate device
+				if (m_handler && m_handler->m_type == pad_handler::evdev)
+				{
+					return player().buddy_device.to_string();
+				}
+#endif
+				return player().device.to_string();
+			}
+
+			void poll_motion()
+			{
+				if (!has_motion_preview() || std::chrono::steady_clock::now() < m_ignore_until)
+				{
+					m_motion_live = false;
+					return;
+				}
+
+				const std::string device = motion_device();
+
+				if (device.empty())
+				{
+					m_motion_live = false;
+					return;
+				}
+
+				std::array<AnalogSensor, 4> sensors{};
+				const std::array<const cfg_sensor*, 4> configs = { &player().config.motion_sensor_x, &player().config.motion_sensor_y, &player().config.motion_sensor_z, &player().config.motion_sensor_g };
+				const std::unordered_map<u32, std::string> axis_list = m_handler->get_motion_axis_list();
+
+				for (usz i = 0; i < sensors.size(); i++)
+				{
+					const std::string axis = configs[i]->axis.to_string();
+
+					for (const auto& [code, name] : axis_list)
+					{
+						if (name == axis)
+						{
+							sensors[i].m_keyCode = code;
+							sensors[i].m_mirrored = configs[i]->mirrored.get();
+							sensors[i].m_shift = static_cast<s16>(configs[i]->shift.get());
+							break;
+						}
+					}
+				}
+
+				m_handler->get_motion_sensors(device,
+					[this](std::string, motion_preview_values&& values)
+					{
+						m_motion_values = values;
+						m_motion_live = true;
+					},
+					[this](std::string, motion_preview_values&&)
+					{
+						m_motion_live = false;
+					}, m_motion_values, sensors);
+			}
+
+			void paint_motion(QPainter& p, const QPointF& top_left)
+			{
+				constexpr qreal width = 300.0;
+				constexpr qreal row_h = 58.0;
+				constexpr qreal bar_h = 12.0;
+				constexpr qreal label_w = 34.0;
+				constexpr qreal value_w = 64.0;
+				constexpr qreal center = 512.0;
+				constexpr qreal range = 512.0;
+
+				p.save();
+
+				p.setFont(make_font(20, QFont::Bold, 1.0));
+				p.setPen(colors::text_dim);
+				p.drawText(QRectF(top_left.x(), top_left.y(), width, 32), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Motion Sensors").toUpper());
+
+				static constexpr std::array<const char*, 4> names = { "X", "Y", "Z", "G" };
+				const QFont label_font = make_font(20, QFont::DemiBold);
+				const QFont value_font = make_font(18);
+
+				for (usz i = 0; i < names.size(); i++)
+				{
+					const qreal y = top_left.y() + 44 + i * row_h;
+					const QRectF bar(top_left.x() + label_w, y + (32 - bar_h) / 2, width - label_w - value_w, bar_h);
+					const qreal value = m_motion_live ? m_motion_values[i] : center;
+					const qreal offset = std::clamp((value - center) / range, -1.0, 1.0);
+
+					p.setFont(label_font);
+					p.setPen(colors::text);
+					p.drawText(QRectF(top_left.x(), y, label_w, 32), Qt::AlignLeft | Qt::AlignVCenter, QString::fromLatin1(names[i]));
+
+					p.setPen(Qt::NoPen);
+					p.setBrush(QColor(255, 255, 255, 35));
+					p.drawRoundedRect(bar, bar_h / 2, bar_h / 2);
+
+					// Fill from the center towards the current value
+					if (m_motion_live)
+					{
+						const qreal mid = bar.center().x();
+						const qreal end = mid + offset * bar.width() / 2;
+						p.setBrush(colors::blueberry);
+						p.drawRoundedRect(QRectF(std::min(mid, end), bar.top(), std::max(std::abs(end - mid), bar_h), bar_h), bar_h / 2, bar_h / 2);
+					}
+
+					p.setBrush(QColor(255, 255, 255, 120));
+					p.drawRect(QRectF(bar.center().x() - 1, bar.top() - 3, 2, bar_h + 6));
+
+					p.setFont(value_font);
+					p.setPen(colors::text_dim);
+					p.drawText(QRectF(bar.right(), y, value_w, 32), Qt::AlignRight | Qt::AlignVCenter, m_motion_live ? QString::number(m_motion_values[i]) : QStringLiteral("-"));
+				}
+
+				if (!m_motion_live)
+				{
+					p.setFont(make_font(18));
+					p.setPen(colors::text_dim);
+					p.drawText(QRectF(top_left.x(), top_left.y() + 44 + names.size() * row_h, width, 60), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+						motion_device().empty() ? QCoreApplication::translate("bpm", "No motion device selected") : QCoreApplication::translate("bpm", "No motion data"));
+				}
+
 				p.restore();
 			}
 
@@ -854,6 +1072,15 @@ namespace bpm
 					return items;
 				}
 
+#ifdef HAVE_LIBEVDEV
+				if (m_handler->m_type == pad_handler::evdev && m_handler->has_motion())
+				{
+					add_motion_device_item(items);
+				}
+#endif
+
+				add_device_class_items(items);
+
 				QString group;
 
 				for (const binding_desc& desc : binding_table())
@@ -861,6 +1088,7 @@ namespace bpm
 					if (desc.entry == &cfg_pad::pressure_intensity_button && !m_handler->has_pressure_intensity_button()) continue;
 					if (desc.entry == &cfg_pad::analog_limiter_button && !m_handler->has_analog_limiter_button()) continue;
 					if (desc.entry == &cfg_pad::orientation_reset_button && !m_handler->has_orientation()) continue;
+					if (is_skateboard_binding(desc.entry) && player().config.device_class_type.get() != CELL_PAD_PCLASS_TYPE_SKATEBOARD) continue;
 
 					if (tr_bpm(desc.group) != group)
 					{
@@ -888,6 +1116,8 @@ namespace bpm
 					items.push_back(std::move(item));
 				}
 
+				add_option_items(items);
+
 				items.push_back({ .label = QCoreApplication::translate("bpm", "Configuration"), .is_header = true });
 
 				list_item reset;
@@ -905,6 +1135,345 @@ namespace bpm
 				items.push_back(std::move(reset));
 
 				return items;
+			}
+
+#ifdef HAVE_LIBEVDEV
+			void add_motion_device_item(std::vector<list_item>& items)
+			{
+				// The first entry disables the motion device
+				const auto motion_devices = [this]()
+				{
+					std::vector<std::string> devices{ std::string() };
+
+					for (const pad_list_entry& entry : m_handler->list_devices())
+					{
+						if (entry.is_buddy_only)
+						{
+							devices.push_back(entry.name);
+						}
+					}
+
+					return devices;
+				};
+
+				const auto current_index = [this, motion_devices]()
+				{
+					const std::vector<std::string> devices = motion_devices();
+					const auto it = std::find(devices.cbegin(), devices.cend(), player().buddy_device.to_string());
+					return it == devices.cend() ? 0 : static_cast<int>(std::distance(devices.cbegin(), it));
+				};
+
+				const auto device_name = [](const std::string& device)
+				{
+					return device.empty() ? QCoreApplication::translate("pad_motion_settings_dialog", "Disabled") : QString::fromStdString(device);
+				};
+
+				list_item item;
+				item.label = QCoreApplication::translate("bpm", "Motion Device");
+				item.description = plain_tooltip(Tooltips().gamepad_settings.motion_controls);
+				item.value = [this, device_name]() { return device_name(player().buddy_device.to_string()); };
+				item.change = [this, motion_devices, current_index](int dir)
+				{
+					const std::vector<std::string> devices = motion_devices();
+					player().buddy_device.from_string(devices[wrap(current_index() + dir, static_cast<int>(devices.size()))]);
+				};
+				make_dropdown(item, [motion_devices, device_name]()
+				{
+					std::vector<QString> names;
+					for (const std::string& device : motion_devices()) names.push_back(device_name(device));
+					return names;
+				}, current_index);
+				items.push_back(std::move(item));
+			}
+#endif
+
+			static int device_class_index(u32 class_id)
+			{
+				const auto& table = device_class_table();
+				const auto it = std::find_if(table.cbegin(), table.cend(), [class_id](const device_class_desc& desc) { return desc.id == class_id; });
+				return it == table.cend() ? -1 : static_cast<int>(std::distance(table.cbegin(), it));
+			}
+
+			int product_index() const
+			{
+				const cfg_pad& cfg = player().config;
+				const std::vector<::input::product_info> products = ::input::get_products_by_class(cfg.device_class_type.get());
+
+				for (usz i = 0; i < products.size(); i++)
+				{
+					if (products[i].vendor_id == cfg.vendor_id.get() && products[i].product_id == cfg.product_id.get())
+					{
+						return static_cast<int>(i);
+					}
+				}
+
+				return -1;
+			}
+
+			void set_product(const ::input::product_info& info)
+			{
+				player().config.vendor_id.set(info.vendor_id);
+				player().config.product_id.set(info.product_id);
+			}
+
+			void add_device_class_items(std::vector<list_item>& items)
+			{
+				{
+					list_item item;
+					item.label = tr_pad("Device Class");
+					item.description = QCoreApplication::translate("bpm", "The type of controller the game sees. Use it for guitars, drums, turntables and other special controllers.");
+					item.value = [this]()
+					{
+						const int index = device_class_index(player().config.device_class_type.get());
+						return index < 0 ? QString::number(player().config.device_class_type.get()) : tr_pad(device_class_table()[index].name);
+					};
+					item.change = [this](int dir)
+					{
+						const auto& table = device_class_table();
+						const int index = device_class_index(player().config.device_class_type.get());
+						const u32 class_id = table[wrap(std::max(index, 0) + (index < 0 ? 0 : dir), static_cast<int>(table.size()))].id;
+
+						player().config.device_class_type.set(class_id);
+
+						// Pick the default product of the new class
+						if (const std::vector<::input::product_info> products = ::input::get_products_by_class(class_id); !products.empty())
+						{
+							set_product(products.front());
+						}
+
+						rebuild();
+					};
+					make_dropdown(item, []()
+					{
+						std::vector<QString> names;
+						for (const device_class_desc& desc : device_class_table()) names.push_back(tr_pad(desc.name));
+						return names;
+					}, [this]()
+					{
+						return device_class_index(player().config.device_class_type.get());
+					});
+					items.push_back(std::move(item));
+				}
+
+				{
+					list_item item;
+					item.label = QCoreApplication::translate("bpm", "Product");
+					item.description = QCoreApplication::translate("bpm", "The specific controller model of the selected device class.");
+					item.enabled = [this]() { return ::input::get_products_by_class(player().config.device_class_type.get()).size() > 1; };
+					item.value = [this]()
+					{
+						const std::vector<::input::product_info> products = ::input::get_products_by_class(player().config.device_class_type.get());
+						const int index = product_index();
+
+						if (index >= 0) return product_name(products[index].type);
+						if (!products.empty()) return product_name(products.front().type);
+						return QCoreApplication::translate("bpm", "-");
+					};
+					item.change = [this](int dir)
+					{
+						const std::vector<::input::product_info> products = ::input::get_products_by_class(player().config.device_class_type.get());
+
+						if (products.empty()) return;
+
+						const int index = product_index();
+						set_product(products[wrap(std::max(index, 0) + (index < 0 ? 0 : dir), static_cast<int>(products.size()))]);
+					};
+					make_dropdown(item, [this]()
+					{
+						std::vector<QString> names;
+						for (const ::input::product_info& product : ::input::get_products_by_class(player().config.device_class_type.get())) names.push_back(product_name(product.type));
+						return names;
+					}, [this]()
+					{
+						return std::max(product_index(), 0);
+					});
+					items.push_back(std::move(item));
+				}
+			}
+
+			template <typename T>
+			list_item make_number_item(const QString& label, const QString& description, T cfg_pad::* member, s64 min, s64 max, s64 step, std::function<QString(s64)> format)
+			{
+				list_item item;
+				item.label = label;
+				item.description = description;
+				item.value = [this, member, format = std::move(format)]()
+				{
+					return format(static_cast<s64>((player().config.*member).get()));
+				};
+				item.slider = [this, member, min, max]()
+				{
+					return std::clamp((static_cast<qreal>((player().config.*member).get()) - min) / std::max<qreal>(1.0, max - min), 0.0, 1.0);
+				};
+				item.change = [this, member, min, max, step](int dir)
+				{
+					auto& entry = player().config.*member;
+					const s64 value = static_cast<s64>(entry.get());
+
+					// Snap to the step size
+					const s64 next = static_cast<s64>(std::round((value + dir * step) / static_cast<f64>(step))) * step;
+					entry.set(static_cast<u64>(std::clamp(next, min, max)));
+				};
+				return item;
+			}
+
+			list_item make_toggle_item(const QString& label, const QString& description, cfg::_bool cfg_pad::* member)
+			{
+				list_item item;
+				item.label = label;
+				item.description = description;
+				item.checked = [this, member]() { return (player().config.*member).get(); };
+				item.change = [this, member](int)
+				{
+					auto& entry = player().config.*member;
+					entry.set(!entry.get());
+				};
+				return item;
+			}
+
+			void add_option_items(std::vector<list_item>& items)
+			{
+				const Tooltips t;
+				const auto tr = [](const char* text) { return QCoreApplication::translate("bpm", text); };
+
+				const auto percent_of = [](s64 range)
+				{
+					return [range](s64 value) { return QStringLiteral("%0%").arg(std::round(value * 100.0 / std::max<s64>(1, range))); };
+				};
+				const auto factor = [](s64 value) { return QString::number(value / 100.0, 'f', 2); };
+				const auto number = [](s64 value) { return QString::number(value); };
+				const auto percent = [](s64 value) { return QStringLiteral("%0%").arg(value); };
+
+				const s64 thumb_max = m_handler->thumb_max;
+				const s64 trigger_max = m_handler->trigger_max;
+				const s64 thumb_step = std::max<s64>(1, thumb_max / 100);
+				const s64 trigger_step = std::max<s64>(1, trigger_max / 100);
+
+				// Sticks
+				items.push_back({ .label = tr("Sticks"), .is_header = true });
+
+				items.push_back(make_number_item(tr("Left Stick Multiplier"), plain_tooltip(t.gamepad_settings.stick_multiplier), &cfg_pad::lstickmultiplier, 0, 200, 5, factor));
+				items.push_back(make_number_item(tr("Right Stick Multiplier"), plain_tooltip(t.gamepad_settings.stick_multiplier), &cfg_pad::rstickmultiplier, 0, 200, 5, factor));
+
+				if (m_handler->has_deadzones())
+				{
+					items.push_back(make_number_item(tr("Left Stick Deadzone"), plain_tooltip(t.gamepad_settings.stick_deadzones), &cfg_pad::lstickdeadzone, 0, thumb_max, thumb_step, percent_of(thumb_max)));
+					items.push_back(make_number_item(tr("Right Stick Deadzone"), plain_tooltip(t.gamepad_settings.stick_deadzones), &cfg_pad::rstickdeadzone, 0, thumb_max, thumb_step, percent_of(thumb_max)));
+					items.push_back(make_number_item(tr("Left Stick Anti-Deadzone"), plain_tooltip(t.gamepad_settings.stick_deadzones), &cfg_pad::lstick_anti_deadzone, 0, thumb_max, thumb_step, percent_of(thumb_max)));
+					items.push_back(make_number_item(tr("Right Stick Anti-Deadzone"), plain_tooltip(t.gamepad_settings.stick_deadzones), &cfg_pad::rstick_anti_deadzone, 0, thumb_max, thumb_step, percent_of(thumb_max)));
+				}
+
+				items.push_back(make_number_item(tr("Left Stick Squircle Factor"), plain_tooltip(t.gamepad_settings.squircle_factor), &cfg_pad::lpadsquircling, 0, 10000, 250, number));
+				items.push_back(make_number_item(tr("Right Stick Squircle Factor"), plain_tooltip(t.gamepad_settings.squircle_factor), &cfg_pad::rpadsquircling, 0, 10000, 250, number));
+
+				if (m_handler->has_analog_limiter_button())
+				{
+					items.push_back(make_toggle_item(tr("Analog Limiter Toggle Mode"), plain_tooltip(t.gamepad_settings.analog_limiter), &cfg_pad::analog_limiter_toggle_mode));
+				}
+
+				// Triggers
+				if (m_handler->has_deadzones())
+				{
+					items.push_back({ .label = tr("Triggers"), .is_header = true });
+					items.push_back(make_number_item(tr("Left Trigger Threshold"), plain_tooltip(t.gamepad_settings.trigger_deadzones), &cfg_pad::ltriggerthreshold, 0, trigger_max, trigger_step, percent_of(trigger_max)));
+					items.push_back(make_number_item(tr("Right Trigger Threshold"), plain_tooltip(t.gamepad_settings.trigger_deadzones), &cfg_pad::rtriggerthreshold, 0, trigger_max, trigger_step, percent_of(trigger_max)));
+				}
+
+				// Pressure sensitive buttons
+				items.push_back({ .label = tr("Pressure Sensitivity"), .is_header = true });
+
+				if (m_handler->has_pressure_intensity_button())
+				{
+					items.push_back(make_number_item(tr("Pressure Intensity"), plain_tooltip(t.gamepad_settings.pressure_intensity), &cfg_pad::pressure_intensity, 0, 100, 5, percent));
+					items.push_back(make_toggle_item(tr("Pressure Intensity Toggle Mode"), plain_tooltip(t.gamepad_settings.pressure_intensity), &cfg_pad::pressure_intensity_toggle_mode));
+				}
+
+				items.push_back(make_number_item(tr("Pressure Intensity Deadzone"), plain_tooltip(t.gamepad_settings.pressure_deadzone), &cfg_pad::pressure_intensity_deadzone, 0, 255, 5, percent_of(255)));
+
+				// Motion
+				if (m_handler->has_orientation())
+				{
+					items.push_back({ .label = tr("Motion"), .is_header = true });
+					items.push_back(make_toggle_item(tr("Orientation Enabled"), plain_tooltip(t.gamepad_settings.orientation_reset), &cfg_pad::orientation_enabled));
+				}
+
+				// Vibration
+				if (m_handler->has_rumble())
+				{
+					items.push_back({ .label = tr("Vibration"), .is_header = true });
+					items.push_back(make_number_item(tr("Large Motor Multiplier"), plain_tooltip(t.gamepad_settings.vibration), &cfg_pad::multiplier_vibration_motor_large, 0, 200, 10, percent));
+					items.push_back(make_number_item(tr("Small Motor Multiplier"), plain_tooltip(t.gamepad_settings.vibration), &cfg_pad::multiplier_vibration_motor_small, 0, 200, 10, percent));
+					items.push_back(make_number_item(tr("Vibration Threshold"), plain_tooltip(t.gamepad_settings.vibration), &cfg_pad::vibration_threshold, 0, 255, 1, number));
+					items.push_back(make_toggle_item(tr("Switch Vibration Motors"), plain_tooltip(t.gamepad_settings.vibration), &cfg_pad::switch_vibration_motors));
+				}
+
+				// LEDs and battery
+				const bool has_battery_status = m_handler->has_battery() && m_handler->has_battery_led();
+
+				if (m_handler->has_rgb() || m_handler->has_player_led() || has_battery_status)
+				{
+					items.push_back({ .label = tr("LED"), .is_header = true });
+
+					if (m_handler->has_rgb())
+					{
+						const QString desc = tr("The color of the controller's light bar.");
+						items.push_back(make_number_item(tr("LED Color: Red"), desc, &cfg_pad::colorR, 0, 255, 5, number));
+						items.push_back(make_number_item(tr("LED Color: Green"), desc, &cfg_pad::colorG, 0, 255, 5, number));
+						items.push_back(make_number_item(tr("LED Color: Blue"), desc, &cfg_pad::colorB, 0, 255, 5, number));
+					}
+
+					if (m_handler->has_player_led())
+					{
+						items.push_back(make_toggle_item(tr("Player LED"), tr("Shows the player number on the controller's player LEDs."), &cfg_pad::player_led_enabled));
+					}
+
+					if (has_battery_status)
+					{
+						items.push_back(make_toggle_item(tr("Blink LED When Battery Is Low"), tr("Blinks the LED when the battery is below 20%."), &cfg_pad::led_low_battery_blink));
+						items.push_back(make_toggle_item(tr("Use LED as a Battery Indicator"), tr("Shows the battery level with the color of the LED."), &cfg_pad::led_battery_indicator));
+
+						if (m_handler->has_rgb())
+						{
+							items.push_back(make_number_item(tr("Battery Indicator Brightness"), tr("The brightness of the LED while it is used as a battery indicator."), &cfg_pad::led_battery_indicator_brightness, 0, 100, 5, percent));
+						}
+					}
+				}
+
+				// Keyboard and mouse
+				if (m_handler->m_type == pad_handler::keyboard)
+				{
+					items.push_back({ .label = tr("Mouse"), .is_header = true });
+
+					{
+						list_item item;
+						item.label = tr("Mouse Movement Mode");
+						item.description = plain_tooltip(t.gamepad_settings.mouse_movement);
+						item.value = [this]()
+						{
+							return player().config.mouse_move_mode.get() == mouse_movement_mode::absolute ? tr_pad("Absolute") : tr_pad("Relative");
+						};
+						item.change = [this](int)
+						{
+							auto& mode = player().config.mouse_move_mode;
+							mode.set(mode.get() == mouse_movement_mode::absolute ? mouse_movement_mode::relative : mouse_movement_mode::absolute);
+						};
+						make_dropdown(item, []()
+						{
+							return std::vector<QString>{ tr_pad("Relative"), tr_pad("Absolute") };
+						}, [this]()
+						{
+							return player().config.mouse_move_mode.get() == mouse_movement_mode::absolute ? 1 : 0;
+						});
+						items.push_back(std::move(item));
+					}
+
+					items.push_back(make_number_item(tr("Mouse Deadzone X"), plain_tooltip(t.gamepad_settings.mouse_deadzones), &cfg_pad::mouse_deadzone_x, 0, 255, 5, number));
+					items.push_back(make_number_item(tr("Mouse Deadzone Y"), plain_tooltip(t.gamepad_settings.mouse_deadzones), &cfg_pad::mouse_deadzone_y, 0, 255, 5, number));
+					items.push_back(make_number_item(tr("Mouse Acceleration X"), plain_tooltip(t.gamepad_settings.mouse_acceleration), &cfg_pad::mouse_acceleration_x, 0, 1000, 10, factor));
+					items.push_back(make_number_item(tr("Mouse Acceleration Y"), plain_tooltip(t.gamepad_settings.mouse_acceleration), &cfg_pad::mouse_acceleration_y, 0, 1000, 10, factor));
+					items.push_back(make_number_item(tr("Left Stick Interpolation"), plain_tooltip(t.gamepad_settings.stick_lerp), &cfg_pad::l_stick_lerp_factor, 0, 100, 5, factor));
+					items.push_back(make_number_item(tr("Right Stick Interpolation"), plain_tooltip(t.gamepad_settings.stick_lerp), &cfg_pad::r_stick_lerp_factor, 0, 100, 5, factor));
+				}
 			}
 
 			void clear_selected()
@@ -1043,6 +1612,8 @@ namespace bpm
 			std::map<std::string, QRectF> m_svg_bounds;
 			std::map<std::string, u16> m_live_buttons;
 			pad_preview_values m_live_values{};
+			motion_preview_values m_motion_values{ DEFAULT_MOTION_X, DEFAULT_MOTION_Y, DEFAULT_MOTION_Z, DEFAULT_MOTION_G };
+			bool m_motion_live = false;
 			bool m_live_connected = false;
 			bool m_live_first = true;
 			bool m_testing = false;

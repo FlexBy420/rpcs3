@@ -103,6 +103,7 @@ namespace bpm
 		constexpr qreal margin = 48.0;
 		constexpr qreal top_bar_height = 84.0;
 		constexpr qreal bottom_bar_height = 60.0;
+		constexpr qreal logo_height = 42.0;
 	}
 
 	constexpr qreal icon_max_width = 320.0;

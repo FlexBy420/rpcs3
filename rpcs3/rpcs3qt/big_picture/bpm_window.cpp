@@ -2063,7 +2063,7 @@ namespace bpm
 
 		if (!m_logo.isNull())
 		{
-			const qreal h = 34.0;
+			const qreal h = metrics::logo_height;
 			const qreal w = h * m_logo.width() / m_logo.height();
 			p.drawImage(QRectF(metrics::margin, center_y - h / 2, w, h), m_logo);
 		}
@@ -2080,7 +2080,7 @@ namespace bpm
 		// Active user
 		if (!m_user_name.isEmpty())
 		{
-			const QFont user_font = make_font(22, QFont::DemiBold);
+			const QFont user_font = clock_font;
 			const qreal name_w = text_width(p, user_font, m_user_name);
 			p.setFont(user_font);
 			draw_text_shadowed(p, QRectF(x - name_w, center_y - 22, name_w, 44), Qt::AlignRight | Qt::AlignVCenter, m_user_name, colors::text);
@@ -2107,9 +2107,13 @@ namespace bpm
 		{
 			// A crossed out controller
 			const QImage pad = load_ui_image(QStringLiteral("home/256/gamepad-solid.png"));
-			const qreal h = 30.0;
-			const qreal w = pad.isNull() ? 48.0 : h * pad.width() / pad.height();
+			const qreal aspect = pad.isNull() ? 1.6 : static_cast<qreal>(pad.width()) / pad.height();
+			const qreal h = 38.0;
+			const qreal w = h * aspect;
 			const QRectF rect(x - w, center_y - h / 2, w, h);
+
+			const qreal slash_h = 32.0;
+			const qreal slash_w = slash_h * aspect - 4.0;
 
 			p.setRenderHint(QPainter::Antialiasing, true);
 			p.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -2120,7 +2124,8 @@ namespace bpm
 				p.drawImage(rect, pad);
 			}
 
-			const QLineF slash(rect.left() + 2, rect.bottom() + 3, rect.right() - 2, rect.top() - 3);
+			const QPointF c = rect.center();
+			const QLineF slash(c.x() - slash_w / 2, c.y() + slash_h / 2, c.x() + slash_w / 2, c.y() - slash_h / 2);
 			p.setPen(QPen(QColor(10, 12, 18), 7.0, Qt::SolidLine, Qt::RoundCap));
 			p.drawLine(slash);
 			p.setPen(QPen(QColor(230, 70, 70), 3.5, Qt::SolidLine, Qt::RoundCap));
