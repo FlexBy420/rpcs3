@@ -87,7 +87,7 @@ namespace bpm
 		{
 		public:
 			pad_settings_page(window& win, game_ptr game)
-				: list_page(win, tr_pad("Gamepad Settings"), game ? game->title : tr_bpm("Global input configuration"), game)
+				: list_page(win, tr_text::in_context("pad_settings_dialog", QT_TRANSLATE_NOOP("pad_settings_dialog", "Gamepad Settings")), game ? tr_text(game->title) : tr_text(QT_TRANSLATE_NOOP("bpm", "Global input configuration")), game)
 				, m_game(std::move(game))
 			{
 				m_title_id = m_game ? m_game->info->serial : std::string();
@@ -131,8 +131,8 @@ namespace bpm
 				set_builder([this]() { return build(); });
 				set_right_reserve(controller_width);
 
-				add_button(button::square, tr_bpm("Clear"), [this]() { clear_selected(); });
-				add_button(button::triangle, tr_bpm("Test Bindings"), [this]() { start_test(); });
+				add_button(button::square, QT_TRANSLATE_NOOP("bpm", "Clear"), [this]() { clear_selected(); });
+				add_button(button::triangle, QT_TRANSLATE_NOOP("bpm", "Test Bindings"), [this]() { start_test(); });
 
 				set_on_close([this]() { save(); });
 			}
@@ -225,7 +225,7 @@ namespace bpm
 				}
 
 				std::vector<hint> result = list_page::hints();
-				result.insert(result.begin(), { button::l1, tr_bpm("Player") });
+				result.insert(result.begin(), { button::l1, QCoreApplication::translate("bpm", "Player") });
 				return result;
 			}
 
@@ -310,8 +310,8 @@ namespace bpm
 					p.setPen(colors::text_dim);
 					p.drawText(box.adjusted(30, 110, -30, -30), Qt::AlignCenter | Qt::TextWordWrap,
 						(m_handler && m_handler->m_type == pad_handler::keyboard
-							? tr_bpm("Press a key (Esc to cancel)")
-							: tr_bpm("Press a button or move a stick")) + QStringLiteral("\n") + tr_pad("[ Waiting %1 ]").arg(seconds));
+							? QCoreApplication::translate("bpm", "Press a key (Esc to cancel)")
+							: QCoreApplication::translate("bpm", "Press a button or move a stick")) + QStringLiteral("\n") + tr_pad("[ Waiting %1 ]").arg(seconds));
 				}
 
 				p.restore();
@@ -329,7 +329,7 @@ namespace bpm
 				if (!has_preview())
 				{
 					play_ui_sound(ui_sound::error);
-					m_window.show_message(tr_bpm("Test Bindings"), tr_bpm("The live preview isn't available for this handler."), true);
+					m_window.show_message(QCoreApplication::translate("bpm", "Test Bindings"), QCoreApplication::translate("bpm", "The live preview isn't available for this handler."), true);
 					return;
 				}
 
@@ -357,12 +357,12 @@ namespace bpm
 
 				p.setPen(colors::text);
 				p.setFont(make_font(40, QFont::Bold));
-				p.drawText(QRectF(0, 70, size.width(), 56), Qt::AlignCenter, tr_bpm("Test Bindings"));
+				p.drawText(QRectF(0, 70, size.width(), 56), Qt::AlignCenter, QCoreApplication::translate("bpm", "Test Bindings"));
 
 				const qreal bottom = size.height() - metrics::bottom_bar_height;
 				p.setFont(make_font(22, QFont::DemiBold));
 				p.setPen(colors::text_dim);
-				p.drawText(QRectF(0, bottom - 130, size.width(), 34), Qt::AlignCenter, tr_bpm("Hold any button to exit"));
+				p.drawText(QRectF(0, bottom - 130, size.width(), 34), Qt::AlignCenter, QCoreApplication::translate("bpm", "Hold any button to exit"));
 
 				const qreal bar_w = 420.0;
 				const QRectF bar((size.width() - bar_w) / 2, bottom - 84, bar_w, 10);
@@ -682,19 +682,19 @@ namespace bpm
 
 				if (!m_handler || m_handler->m_type == pad_handler::null)
 				{
-					status = tr_bpm("No handler selected");
+					status = QCoreApplication::translate("bpm", "No handler selected");
 				}
 				else if (m_handler->m_type == pad_handler::keyboard)
 				{
-					status = tr_bpm("Live preview isn't available for the keyboard");
+					status = QCoreApplication::translate("bpm", "Live preview isn't available for the keyboard");
 				}
 				else if (!m_testing)
 				{
-					status = tr_bpm("Press Triangle to test the bindings");
+					status = QCoreApplication::translate("bpm", "Press Triangle to test the bindings");
 				}
 				else
 				{
-					status = m_live_connected ? QString::fromStdString(player().device.to_string()) : tr_bpm("Controller not connected");
+					status = m_live_connected ? QString::fromStdString(player().device.to_string()) : QCoreApplication::translate("bpm", "Controller not connected");
 				}
 
 				p.drawText(status_rect, Qt::AlignCenter, status);
@@ -823,7 +823,7 @@ namespace bpm
 					item.value = [this]()
 					{
 						const std::string device = player().device.to_string();
-						return device.empty() ? tr_bpm("No Device Detected") : QString::fromStdString(device);
+						return device.empty() ? QCoreApplication::translate("bpm", "No Device Detected") : QString::fromStdString(device);
 					};
 					item.change = [this](int dir)
 					{
@@ -873,11 +873,11 @@ namespace bpm
 
 					list_item item;
 					item.label = label;
-					item.description = tr_bpm("Select to bind a new button. Square clears the binding.");
+					item.description = QCoreApplication::translate("bpm", "Select to bind a new button. Square clears the binding.");
 					item.value = [entry]()
 					{
 						const QString text = QString::fromStdString(entry->to_string());
-						return text.isEmpty() ? tr_bpm("-") : QString(text).replace(",", ", ").replace("&", " + ");
+						return text.isEmpty() ? QCoreApplication::translate("bpm", "-") : QString(text).replace(",", ", ").replace("&", " + ");
 					};
 					item.activate = [this, entry, text = group + QStringLiteral(": ") + label]()
 					{
@@ -888,15 +888,15 @@ namespace bpm
 					items.push_back(std::move(item));
 				}
 
-				items.push_back({ .label = tr_bpm("Configuration"), .is_header = true });
+				items.push_back({ .label = QCoreApplication::translate("bpm", "Configuration"), .is_header = true });
 
 				list_item reset;
-				reset.label = tr_bpm("Restore defaults");
-				reset.description = tr_bpm("Resets all bindings of this player to the defaults of the handler.");
+				reset.label = QCoreApplication::translate("bpm", "Restore defaults");
+				reset.description = QCoreApplication::translate("bpm", "Resets all bindings of this player to the defaults of the handler.");
 				reset.is_danger = true;
 				reset.activate = [this]()
 				{
-					m_window.ask(tr_bpm("Restore Defaults"), tr_bpm("Reset all bindings of player %0?").arg(m_player + 1), tr_bpm("Reset"), [this]()
+					m_window.ask(QCoreApplication::translate("bpm", "Restore Defaults"), QCoreApplication::translate("bpm", "Reset all bindings of player %0?").arg(m_player + 1), QCoreApplication::translate("bpm", "Reset"), [this]()
 					{
 						player().config.from_default();
 						pad_thread::InitPadConfig(player().config, player().handler, m_handler);

@@ -93,6 +93,7 @@ namespace bpm
 		trophy_list_page(window& win, std::shared_ptr<trophy_game> game);
 
 		void on_enter() override;
+		void on_language_changed() override;
 		void update(double dt) override;
 		void paint(QPainter& p, const QSizeF& size) override;
 		void on_button(button btn, bool is_repeat) override;

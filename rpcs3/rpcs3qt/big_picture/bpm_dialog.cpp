@@ -14,11 +14,6 @@
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	message_dialog::message_dialog(window& win, QString title, QString text, std::vector<dialog_button> buttons, usz cancel_index, ui_sound sound)
 		: page(win)
 		, m_title(std::move(title))
@@ -29,7 +24,7 @@ namespace bpm
 	{
 		if (m_buttons.empty())
 		{
-			m_buttons.push_back({ tr_bpm("OK"), nullptr });
+			m_buttons.push_back({ QCoreApplication::translate("bpm", "OK"), nullptr });
 		}
 	}
 
@@ -124,14 +119,14 @@ namespace bpm
 
 		if (m_text_max_scroll > 0.0)
 		{
-			result.push_back({ button::down, tr_bpm("Scroll") });
+			result.push_back({ button::down, QCoreApplication::translate("bpm", "Scroll") });
 		}
 
-		result.push_back({ button::confirm, tr_bpm("Select") });
+		result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Select") });
 
 		if (m_cancel_index < m_buttons.size() || m_buttons.size() == 1)
 		{
-			result.push_back({ button::cancel, tr_bpm("Back") });
+			result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Back") });
 		}
 
 		return result;
@@ -280,7 +275,7 @@ namespace bpm
 
 	std::vector<hint> choice_dialog::hints() const
 	{
-		return { { button::confirm, tr_bpm("Select") }, { button::cancel, tr_bpm("Back") } };
+		return { { button::confirm, QCoreApplication::translate("bpm", "Select") }, { button::cancel, QCoreApplication::translate("bpm", "Back") } };
 	}
 
 	void choice_dialog::paint(QPainter& p, const QSizeF& size)
@@ -840,7 +835,7 @@ namespace bpm
 			case control::layer: draw_cell(rect, osk_special2_back, QString::fromUtf16(layer_names[m_layer]), control_font, selected); break;
 			case control::space: draw_cell(rect, osk_special_back, QString::fromStdString(get_localized_string(localized_string_id::RSX_OVERLAYS_OSK_DIALOG_SPACE)), control_font, selected); break;
 			case control::backspace: draw_cell(rect, osk_special_back, QString::fromStdString(get_localized_string(localized_string_id::RSX_OVERLAYS_OSK_DIALOG_BACKSPACE)), control_font, selected); break;
-			case control::enter: draw_cell(rect, osk_special2_back, tr_bpm("Return"), control_font, selected); break;
+			case control::enter: draw_cell(rect, osk_special2_back, QCoreApplication::translate("bpm", "Return"), control_font, selected); break;
 			case control::none: break;
 			}
 		}

@@ -22,11 +22,6 @@ LOG_CHANNEL(gui_log, "GUI");
 extern atomic_t<bool> g_frontend_reads_input;
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static QString to_plain_text(const QString& text)
 	{
 		if (!Qt::mightBeRichText(text))
@@ -84,7 +79,7 @@ namespace bpm
 			{
 				if (can_cancel())
 				{
-					return { { button::cancel, tr_bpm("Cancel") } };
+					return { { button::cancel, QCoreApplication::translate("bpm", "Cancel") } };
 				}
 
 				return {};
@@ -118,7 +113,7 @@ namespace bpm
 				const QFont title_font = make_font(32, QFont::Bold);
 				p.setFont(title_font);
 				p.setPen(colors::text);
-				p.drawText(QRectF(box.left() + 50, box.top() + 28, w - 100, 50), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, title_font, title.isEmpty() ? tr_bpm("Please wait") : title, w - 100));
+				p.drawText(QRectF(box.left() + 50, box.top() + 28, w - 100, 50), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, title_font, title.isEmpty() ? QCoreApplication::translate("bpm", "Please wait") : title, w - 100));
 
 				p.save();
 				p.setClipRect(QRectF(box.left() + 46, box.top() + 92, w - 92, label_h + 8), Qt::IntersectClip);
@@ -275,7 +270,7 @@ namespace bpm
 
 			if (choices.empty())
 			{
-				choices.push_back({ tr_bpm("OK"), [this, box = QPointer<QMessageBox>(box)]()
+				choices.push_back({ QCoreApplication::translate("bpm", "OK"), [this, box = QPointer<QMessageBox>(box)]()
 				{
 					std::erase_if(m_bridged, [&](const bridged_dialog& d) { return d.dialog == box; });
 
@@ -287,7 +282,7 @@ namespace bpm
 			}
 
 			const bool is_error = box->icon() == QMessageBox::Critical || box->icon() == QMessageBox::Warning;
-			auto msg = std::make_unique<message_dialog>(*this, box->windowTitle().isEmpty() ? tr_bpm("RPCS3") : box->windowTitle(), text, std::move(choices), cancel_index, is_error ? ui_sound::error : ui_sound::ok);
+			auto msg = std::make_unique<message_dialog>(*this, box->windowTitle().isEmpty() ? QCoreApplication::translate("bpm", "RPCS3") : box->windowTitle(), text, std::move(choices), cancel_index, is_error ? ui_sound::error : ui_sound::ok);
 			msg->set_selected(selected);
 			msg->set_system_dialog(true);
 			view = std::move(msg);

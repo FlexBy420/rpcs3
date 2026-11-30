@@ -41,11 +41,6 @@ LOG_CHANNEL(gui_log, "GUI");
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static int wrap(int value, int count)
 	{
 		return count <= 0 ? 0 : ((value % count) + count) % count;
@@ -83,20 +78,20 @@ namespace bpm
 			return QCoreApplication::translate("settings_dialog", text);
 		}
 
-		QString section_name(section sec)
+		tr_text section_name(section sec)
 		{
 			switch (sec)
 			{
-			case section::cpu: return QCoreApplication::translate("settings_dialog", "CPU");
-			case section::gpu: return QCoreApplication::translate("settings_dialog", "GPU");
-			case section::audio: return QCoreApplication::translate("settings_dialog", "Audio");
-			case section::io: return QCoreApplication::translate("settings_dialog", "I/O");
-			case section::system: return QCoreApplication::translate("settings_dialog", "System");
-			case section::network: return QCoreApplication::translate("settings_dialog", "Network");
-			case section::advanced: return QCoreApplication::translate("settings_dialog", "Advanced");
-			case section::emulator: return QCoreApplication::translate("settings_dialog", "Emulator");
-			case section::gui: return QCoreApplication::translate("settings_dialog", "GUI");
-			case section::debug: return QCoreApplication::translate("settings_dialog", "Debug");
+			case section::cpu: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "CPU"));
+			case section::gpu: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "GPU"));
+			case section::audio: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "Audio"));
+			case section::io: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "I/O"));
+			case section::system: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "System"));
+			case section::network: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "Network"));
+			case section::advanced: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "Advanced"));
+			case section::emulator: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "Emulator"));
+			case section::gui: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "GUI"));
+			case section::debug: return tr_text::in_context("settings_dialog", QT_TRANSLATE_NOOP("settings_dialog", "Debug"));
 			case section::count: break;
 			}
 			return {};
@@ -106,16 +101,16 @@ namespace bpm
 		{
 			switch (sec)
 			{
-			case section::cpu: return tr_bpm("PPU and SPU decoders, SPU threads and accuracy options.");
-			case section::gpu: return tr_bpm("Renderer, resolution, scaling, frame limit and other graphics options.");
-			case section::audio: return tr_bpm("Audio backend, device, buffering and volume.");
-			case section::io: return tr_bpm("Keyboard, mouse, camera, music and emulated controllers.");
-			case section::system: return tr_bpm("Console language, region, date and time format and storage options.");
-			case section::network: return tr_bpm("Network and PSN status, DNS and UPNP.");
-			case section::advanced: return tr_bpm("Accuracy and timing options. Only change these if you know what you are doing.");
-			case section::emulator: return tr_bpm("Performance overlay, hints, popups and compilation threads.");
-			case section::gui: return tr_bpm("Options of the RPCS3 interface, like starting RPCS3 in Big Picture Mode.");
-			case section::debug: return tr_bpm("Debugging options for developers.");
+			case section::cpu: return QCoreApplication::translate("bpm", "PPU and SPU decoders, SPU threads and accuracy options.");
+			case section::gpu: return QCoreApplication::translate("bpm", "Renderer, resolution, scaling, frame limit and other graphics options.");
+			case section::audio: return QCoreApplication::translate("bpm", "Audio backend, device, buffering and volume.");
+			case section::io: return QCoreApplication::translate("bpm", "Keyboard, mouse, camera, music and emulated controllers.");
+			case section::system: return QCoreApplication::translate("bpm", "Console language, region, date and time format and storage options.");
+			case section::network: return QCoreApplication::translate("bpm", "Network and PSN status, DNS and UPNP.");
+			case section::advanced: return QCoreApplication::translate("bpm", "Accuracy and timing options. Only change these if you know what you are doing.");
+			case section::emulator: return QCoreApplication::translate("bpm", "Performance overlay, hints, popups and compilation threads.");
+			case section::gui: return QCoreApplication::translate("bpm", "Options of the RPCS3 interface, like starting RPCS3 in Big Picture Mode.");
+			case section::debug: return QCoreApplication::translate("bpm", "Debugging options for developers.");
 			case section::count: break;
 			}
 			return {};
@@ -488,7 +483,7 @@ namespace bpm
 
 					if (auto_zero && number == 0)
 					{
-						return tr_bpm("Auto");
+						return QCoreApplication::translate("bpm", "Auto");
 					}
 
 					return (is_float ? QString::number(number, 'f', 2) : QString::fromStdString(value)) + suffix;
@@ -526,7 +521,7 @@ namespace bpm
 				item.value = [settings, type]()
 				{
 					const QString value = QString::fromStdString(settings->GetSetting(type));
-					return value.isEmpty() ? tr_bpm("(empty)") : value;
+					return value.isEmpty() ? QCoreApplication::translate("bpm", "(empty)") : value;
 				};
 				break;
 			}
@@ -589,7 +584,7 @@ namespace bpm
 				adapter.value = [settings]()
 				{
 					const QString value = QString::fromStdString(settings->GetSetting(emu_settings_type::VulkanAdapter));
-					return value.isEmpty() ? tr_bpm("Default") : value;
+					return value.isEmpty() ? QCoreApplication::translate("bpm", "Default") : value;
 				};
 				adapter.choices = [adapters]() { return std::vector<QString>(adapters.cbegin(), adapters.cend()); };
 				adapter.chosen = [settings, adapters]() { return static_cast<int>(adapters.indexOf(QString::fromStdString(settings->GetSetting(emu_settings_type::VulkanAdapter)))); };
@@ -800,60 +795,60 @@ namespace bpm
 		{
 			std::vector<list_item> items;
 
-			items.push_back({ .label = tr_bpm("Library"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Library"), .is_header = true });
 
 			{
 				list_item item;
-				item.label = tr_bpm("Game artwork");
-				item.description = tr_bpm("Icons show the game's ICON0 like the XMB does.\n\nCovers show your own cover pictures. 3D covers show them on a game case.\n\n"
+				item.label = QCoreApplication::translate("bpm", "Game artwork");
+				item.description = QCoreApplication::translate("bpm", "Icons show the game's ICON0 like the XMB does.\n\nCovers show your own cover pictures. 3D covers show them on a game case.\n\n"
 					"Put the pictures of a game into a folder named after its serial:\n%0<SERIAL>\n\nfront.png - front cover\nback.png - back cover\nspine.png - spine (side) of the case\n3d.png - your own 3D box art\nbackground.png - replaces the game's background picture\n\nJPG and WEBP files work as well.")
 					.arg(QDir::toNativeSeparators(QString::fromStdString(game_library::user_cover_dir())));
 				item.value = [settings]()
 				{
 					switch (static_cast<art_mode>(settings->GetValue(settings::art).toInt()))
 					{
-					case art_mode::icons: return tr_bpm("Icons");
-					case art_mode::covers: return tr_bpm("Covers");
-					case art_mode::covers_3d: return tr_bpm("3D covers");
+					case art_mode::icons: return QCoreApplication::translate("bpm", "Icons");
+					case art_mode::covers: return QCoreApplication::translate("bpm", "Covers");
+					case art_mode::covers_3d: return QCoreApplication::translate("bpm", "3D covers");
 					}
-					return tr_bpm("Icons");
+					return QCoreApplication::translate("bpm", "Icons");
 				};
 				item.change = [&win, settings](int dir)
 				{
 					settings->SetValue(settings::art, wrap(settings->GetValue(settings::art).toInt() + dir, 3));
 					win.apply_settings();
 				};
-				make_dropdown(item, []() { return std::vector<QString>{ tr_bpm("Icons"), tr_bpm("Covers"), tr_bpm("3D covers") }; },
+				make_dropdown(item, []() { return std::vector<QString>{ QCoreApplication::translate("bpm", "Icons"), QCoreApplication::translate("bpm", "Covers"), QCoreApplication::translate("bpm", "3D covers") }; },
 					[settings]() { return std::clamp(settings->GetValue(settings::art).toInt(), 0, 2); });
 				items.push_back(std::move(item));
 			}
 
 			{
 				list_item item;
-				item.label = tr_bpm("Library layout");
-				item.description = tr_bpm("Grid shows the games as tiles, like Steam.\n\nXMB shows them in a column, like the PS3.\n\nList shows them in rows with details.\n\nThe layout can also be changed in the library with Select.");
+				item.label = QCoreApplication::translate("bpm", "Library layout");
+				item.description = QCoreApplication::translate("bpm", "Grid shows the games as tiles, like Steam.\n\nXMB shows them in a column, like the PS3.\n\nList shows them in rows with details.\n\nThe layout can also be changed in the library with Select.");
 				item.value = [settings]()
 				{
 					switch (static_cast<library_layout>(settings->GetValue(settings::library_layout).toInt()))
 					{
-					case library_layout::grid: return tr_bpm("Grid");
-					case library_layout::xmb: return tr_bpm("XMB");
-					case library_layout::list: return tr_bpm("List");
+					case library_layout::grid: return QCoreApplication::translate("bpm", "Grid");
+					case library_layout::xmb: return QCoreApplication::translate("bpm", "XMB");
+					case library_layout::list: return QCoreApplication::translate("bpm", "List");
 					case library_layout::count: break;
 					}
-					return tr_bpm("Grid");
+					return QCoreApplication::translate("bpm", "Grid");
 				};
 				item.change = [&win, settings](int dir)
 				{
 					settings->SetValue(settings::library_layout, wrap(settings->GetValue(settings::library_layout).toInt() + dir, static_cast<int>(library_layout::count)));
 					win.apply_settings();
 				};
-				make_dropdown(item, []() { return std::vector<QString>{ tr_bpm("Grid"), tr_bpm("XMB"), tr_bpm("List") }; },
+				make_dropdown(item, []() { return std::vector<QString>{ QCoreApplication::translate("bpm", "Grid"), QCoreApplication::translate("bpm", "XMB"), QCoreApplication::translate("bpm", "List") }; },
 					[settings]() { return std::clamp(settings->GetValue(settings::library_layout).toInt(), 0, static_cast<int>(library_layout::count) - 1); });
 				items.push_back(std::move(item));
 			}
 
-			items.push_back({ .label = tr_bpm("Interface"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Interface"), .is_header = true });
 
 			{
 				const auto codes = []()
@@ -904,8 +899,8 @@ namespace bpm
 				};
 
 				list_item item;
-				item.label = tr_bpm("Language");
-				item.description = tr_bpm("The language of RPCS3 and Big Picture Mode.");
+				item.label = QCoreApplication::translate("bpm", "Language");
+				item.description = QCoreApplication::translate("bpm", "The language of RPCS3 and Big Picture Mode.");
 				item.value = [settings, language_name]()
 				{
 					const QString code = settings->GetValue(gui::loc_language).toString();
@@ -929,8 +924,8 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = tr_bpm("Interface scale");
-				item.description = tr_bpm("Makes everything in Big Picture Mode smaller or larger (50% to 200%). The game artwork in the background isn't scaled.");
+				item.label = QCoreApplication::translate("bpm", "Interface scale");
+				item.description = QCoreApplication::translate("bpm", "Makes everything in Big Picture Mode smaller or larger (50% to 200%). The game artwork in the background isn't scaled.");
 				item.value = [settings]() { return QStringLiteral("%0%").arg(std::clamp(settings->GetValue(settings::ui_scale).toInt(), settings::ui_scale_min, settings::ui_scale_max)); };
 				item.slider = [settings]()
 				{
@@ -948,22 +943,22 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = tr_bpm("Date format");
-				item.description = tr_bpm("How dates are shown, e.g. for trophies and savestates.");
+				item.label = QCoreApplication::translate("bpm", "Date format");
+				item.description = QCoreApplication::translate("bpm", "How dates are shown, e.g. for trophies and savestates.");
 				const auto date_name = [](int format)
 				{
 					const QDate sample(2025, 12, 31);
 
 					switch (static_cast<date_format>(format))
 					{
-					case date_format::dmy: return tr_bpm("DD/MM/YYYY");
-					case date_format::ymd: return tr_bpm("YYYY/MM/DD");
-					case date_format::mdy: return tr_bpm("MM/DD/YYYY");
+					case date_format::dmy: return QCoreApplication::translate("bpm", "DD/MM/YYYY");
+					case date_format::ymd: return QCoreApplication::translate("bpm", "YYYY/MM/DD");
+					case date_format::mdy: return QCoreApplication::translate("bpm", "MM/DD/YYYY");
 					case date_format::system:
 					case date_format::count: break;
 					}
 
-					return tr_bpm("System (%0)").arg(QLocale::system().toString(sample, QLocale::ShortFormat));
+					return QCoreApplication::translate("bpm", "System (%0)").arg(QLocale::system().toString(sample, QLocale::ShortFormat));
 				};
 				item.value = [settings, date_name]() { return date_name(settings->GetValue(settings::date_format).toInt()); };
 				item.change = [&win, settings](int dir)
@@ -982,19 +977,19 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = tr_bpm("Time format");
-				item.description = tr_bpm("How times are shown, e.g. the clock at the top and the times of trophies and savestates.");
+				item.label = QCoreApplication::translate("bpm", "Time format");
+				item.description = QCoreApplication::translate("bpm", "How times are shown, e.g. the clock at the top and the times of trophies and savestates.");
 				const auto time_name = [](int format)
 				{
 					switch (static_cast<time_format>(format))
 					{
-					case time_format::h24: return tr_bpm("24-hour (23:59)");
-					case time_format::h12: return tr_bpm("12-hour (11:59 PM)");
+					case time_format::h24: return QCoreApplication::translate("bpm", "24-hour (23:59)");
+					case time_format::h12: return QCoreApplication::translate("bpm", "12-hour (11:59 PM)");
 					case time_format::system:
 					case time_format::count: break;
 					}
 
-					return tr_bpm("System (%0)").arg(QLocale::system().toString(QTime(23, 59), QLocale::ShortFormat));
+					return QCoreApplication::translate("bpm", "System (%0)").arg(QLocale::system().toString(QTime(23, 59), QLocale::ShortFormat));
 				};
 				item.value = [settings, time_name]() { return time_name(settings->GetValue(settings::time_format).toInt()); };
 				item.change = [&win, settings](int dir)
@@ -1011,19 +1006,19 @@ namespace bpm
 				items.push_back(std::move(item));
 			}
 
-			items.push_back(toggle(settings::play_movies, tr_bpm("Animated icons"), tr_bpm("Plays the animated icon (ICON1) of the selected game.")));
-			items.push_back(toggle(settings::play_music, tr_bpm("Game music"), tr_bpm("Plays the background music (SND0) of the selected game.")));
+			items.push_back(toggle(settings::play_movies, QCoreApplication::translate("bpm", "Animated icons"), QCoreApplication::translate("bpm", "Plays the animated icon (ICON1) of the selected game.")));
+			items.push_back(toggle(settings::play_music, QCoreApplication::translate("bpm", "Game music"), QCoreApplication::translate("bpm", "Plays the background music (SND0) of the selected game.")));
 			{
 				list_item item;
-				item.label = tr_bpm("Icon media playback");
-				item.description = tr_bpm("Fade in: the animated icon and the music of the selected game start after a short delay and fade in.\n\nImmediately: they start right away at full volume.");
-				item.value = [settings]() { return settings->GetValue(settings::media_fade_in).toBool() ? tr_bpm("Fade in") : tr_bpm("Immediately"); };
+				item.label = QCoreApplication::translate("bpm", "Icon media playback");
+				item.description = QCoreApplication::translate("bpm", "Fade in: the animated icon and the music of the selected game start after a short delay and fade in.\n\nImmediately: they start right away at full volume.");
+				item.value = [settings]() { return settings->GetValue(settings::media_fade_in).toBool() ? QCoreApplication::translate("bpm", "Fade in") : QCoreApplication::translate("bpm", "Immediately"); };
 				item.change = [&win, settings](int)
 				{
 					settings->SetValue(settings::media_fade_in, !settings->GetValue(settings::media_fade_in).toBool());
 					win.apply_settings();
 				};
-				item.choices = []() { return std::vector<QString>{ tr_bpm("Fade in"), tr_bpm("Immediately") }; };
+				item.choices = []() { return std::vector<QString>{ QCoreApplication::translate("bpm", "Fade in"), QCoreApplication::translate("bpm", "Immediately") }; };
 				item.chosen = [settings]() { return settings->GetValue(settings::media_fade_in).toBool() ? 0 : 1; };
 				item.choose = [&win, settings](int index)
 				{
@@ -1033,18 +1028,18 @@ namespace bpm
 				items.push_back(std::move(item));
 			}
 
-			items.push_back(toggle(settings::ui_sounds, tr_bpm("Interface sounds"), tr_bpm("Plays the system sound effects (cursor, confirm, back, trophy, ...) while navigating.\n\nThe sounds are taken from the sound effects you installed in the Sound Effect Manager of the regular RPCS3 window.")));
+			items.push_back(toggle(settings::ui_sounds, QCoreApplication::translate("bpm", "Interface sounds"), QCoreApplication::translate("bpm", "Plays the system sound effects (cursor, confirm, back, trophy, ...) while navigating.\n\nThe sounds are taken from the sound effects you installed in the Sound Effect Manager of the regular RPCS3 window.")));
 
-			items.push_back({ .label = tr_bpm("System"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "System"), .is_header = true });
 
 			{
 				list_item item;
-				item.label = tr_bpm("Display");
-				item.description = tr_bpm("The monitor Big Picture Mode and the games are shown on.");
+				item.label = QCoreApplication::translate("bpm", "Display");
+				item.description = QCoreApplication::translate("bpm", "The monitor Big Picture Mode and the games are shown on.");
 				item.value = [&win]()
 				{
 					const QScreen* screen = win.target_screen();
-					return screen ? screen->name() : tr_bpm("Primary");
+					return screen ? screen->name() : QCoreApplication::translate("bpm", "Primary");
 				};
 				item.change = [&win, settings](int dir)
 				{
@@ -1066,7 +1061,7 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = tr_bpm("Start RPCS3 in Big Picture Mode");
+				item.label = QCoreApplication::translate("bpm", "Start RPCS3 in Big Picture Mode");
 				item.description = Tooltips().settings.start_big_picture_mode_on_boot;
 				item.checked = []() { return g_cfg.misc.start_big_picture_mode.get(); };
 				item.change = [&win](int)
@@ -1080,11 +1075,11 @@ namespace bpm
 				items.push_back(std::move(item));
 			}
 
-			items.push_back(toggle(settings::embed_game, tr_bpm("Show games inside Big Picture Mode"),
-				tr_bpm("The game is shown inside the Big Picture Mode window instead of its own game window. The loading screen stays visible until the game finished compiling and loading.\n\nTurn this off if a game shows a black screen.")));
-			items.push_back(toggle(settings::play_intro, tr_bpm("Boot animation"), tr_bpm("Plays the short animation when Big Picture Mode starts.")));
-			items.push_back(toggle(settings::precompile, tr_bpm("Compile PPU cache before starting"),
-				tr_bpm("Compiles the PPU cache of a game inside Big Picture Mode before the game window opens. This only takes long the first time a game (or a game update) is started.\n\nDoes not apply to ISO files and savestates.")));
+			items.push_back(toggle(settings::embed_game, QCoreApplication::translate("bpm", "Show games inside Big Picture Mode"),
+				QCoreApplication::translate("bpm", "The game is shown inside the Big Picture Mode window instead of its own game window. The loading screen stays visible until the game finished compiling and loading.\n\nTurn this off if a game shows a black screen.")));
+			items.push_back(toggle(settings::play_intro, QCoreApplication::translate("bpm", "Boot animation"), QCoreApplication::translate("bpm", "Plays the short animation when Big Picture Mode starts.")));
+			items.push_back(toggle(settings::precompile, QCoreApplication::translate("bpm", "Compile PPU cache before starting"),
+				QCoreApplication::translate("bpm", "Compiles the PPU cache of a game inside Big Picture Mode before the game window opens. This only takes long the first time a game (or a game update) is started.\n\nDoes not apply to ISO files and savestates.")));
 
 			return items;
 		}
@@ -1092,7 +1087,7 @@ namespace bpm
 
 	std::unique_ptr<page> make_bpm_settings_page(window& win)
 	{
-		auto page = std::make_unique<list_page>(win, tr_bpm("Big Picture Mode"), tr_bpm("Settings"));
+		auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "Big Picture Mode"), QT_TRANSLATE_NOOP("bpm", "Settings"));
 		page->set_builder([&win]() { return build_bpm_settings_items(win); });
 		return page;
 	}
@@ -1110,7 +1105,7 @@ namespace bpm
 			}
 			else
 			{
-				win.show_message(tr_bpm("Patch Downloader"), tr_bpm("The current patch file could not be read."), true);
+				win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("bpm", "The current patch file could not be read."), true);
 				return;
 			}
 		}
@@ -1122,7 +1117,7 @@ namespace bpm
 		QObject::connect(dl, &downloader::signal_download_error, &win, [&win, dl](const QString& /*error*/)
 		{
 			dl->deleteLater();
-			win.show_message(tr_bpm("Patch Downloader"), tr_bpm("An error occurred during the download process.\nCheck the log for more information."), true);
+			win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("bpm", "An error occurred during the download process.\nCheck the log for more information."), true);
 		});
 
 		QObject::connect(dl, &downloader::signal_download_canceled, &win, [dl]()
@@ -1139,7 +1134,7 @@ namespace bpm
 
 			if (return_code == 1)
 			{
-				win.show_message(tr_bpm("Patch Downloader"), tr_bpm("Your patch file is already up to date."));
+				win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("bpm", "Your patch file is already up to date."));
 				return;
 			}
 
@@ -1149,18 +1144,18 @@ namespace bpm
 				|| json["sha256"].toString().toStdString() != sha256_get_hash(content.c_str(), content.size(), true))
 			{
 				gui_log.error("Big Picture Mode: invalid patch download (return code %d)", return_code);
-				win.show_message(tr_bpm("Patch Downloader"), return_code == -1 ? tr_bpm("No patches were found for this version of RPCS3.") : tr_bpm("An error occurred during the download process.\nCheck the log for more information."), true);
+				win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), return_code == -1 ? QCoreApplication::translate("bpm", "No patches were found for this version of RPCS3.") : QCoreApplication::translate("bpm", "An error occurred during the download process.\nCheck the log for more information."), true);
 				return;
 			}
 
-			win.ask(tr_bpm("Update Patches?"), tr_bpm("New patches are available.\n\nDo you want to update?"), tr_bpm("Update"), [&win, content]()
+			win.ask(QCoreApplication::translate("bpm", "Update Patches?"), QCoreApplication::translate("bpm", "New patches are available.\n\nDo you want to update?"), QCoreApplication::translate("bpm", "Update"), [&win, content]()
 			{
 				patch_engine::patch_map patches;
 				std::stringstream log_message;
 
 				if (!patch_engine::load(patches, "From Download", content, true, &log_message))
 				{
-					win.show_message(tr_bpm("Validation Failed"), tr_bpm("Errors were found in the downloaded patch file.\n\nLog:\n%0").arg(QString::fromStdString(log_message.str())), true);
+					win.show_message(QCoreApplication::translate("bpm", "Validation Failed"), QCoreApplication::translate("bpm", "Errors were found in the downloaded patch file.\n\nLog:\n%0").arg(QString::fromStdString(log_message.str())), true);
 					return;
 				}
 
@@ -1169,7 +1164,7 @@ namespace bpm
 
 				if (!fs::create_path(patches_path) || (fs::is_file(file_path) && !fs::rename(file_path, file_path + ".old", true)))
 				{
-					win.show_message(tr_bpm("Patch Downloader"), tr_bpm("The patch file could not be saved (%0).").arg(QString::fromStdString(fmt::format("%s", fs::g_tls_error))), true);
+					win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("bpm", "The patch file could not be saved (%0).").arg(QString::fromStdString(fmt::format("%s", fs::g_tls_error))), true);
 					return;
 				}
 
@@ -1177,55 +1172,55 @@ namespace bpm
 
 				if (!patch_file.file || !patch_file.file.write(content) || !patch_file.commit())
 				{
-					win.show_message(tr_bpm("Patch Downloader"), tr_bpm("The patch file could not be saved (%0).").arg(QString::fromStdString(fmt::format("%s", fs::g_tls_error))), true);
+					win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("bpm", "The patch file could not be saved (%0).").arg(QString::fromStdString(fmt::format("%s", fs::g_tls_error))), true);
 					return;
 				}
 
 				gui_log.success("Big Picture Mode: downloaded the latest patches");
-				win.show_message(tr_bpm("Download Successful"), tr_bpm("Your patch file is now up to date."));
+				win.show_message(QCoreApplication::translate("bpm", "Download Successful"), QCoreApplication::translate("bpm", "Your patch file is now up to date."));
 			});
 		});
 
-		dl->start(url, true, true, true, tr_bpm("Downloading latest patches"));
+		dl->start(url, true, true, true, QCoreApplication::translate("bpm", "Downloading latest patches"));
 	}
 
 	static std::vector<list_item> build_download_items(window& win)
 	{
 		std::vector<list_item> items;
 
-		items.push_back({ .label = tr_bpm("RPCS3"), .is_header = true });
+		items.push_back({ .label = QCoreApplication::translate("bpm", "RPCS3"), .is_header = true });
 
 		{
 			list_item item;
-			item.label = tr_bpm("Check for updates");
-			item.description = tr_bpm("Looks for a new version of RPCS3 and installs it, like Help > Check for Updates of the regular window.");
-			item.value = [&win]() { return win.is_update_available() ? tr_bpm("New version available") : QString(); };
+			item.label = QCoreApplication::translate("bpm", "Check for updates");
+			item.description = QCoreApplication::translate("bpm", "Looks for a new version of RPCS3 and installs it, like Help > Check for Updates of the regular window.");
+			item.value = [&win]() { return win.is_update_available() ? QCoreApplication::translate("bpm", "New version available") : QString(); };
 			item.activate = [&win]() { win.check_for_updates(); };
 			items.push_back(std::move(item));
 		}
 
-		items.push_back({ .label = tr_bpm("Databases"), .is_header = true });
+		items.push_back({ .label = QCoreApplication::translate("bpm", "Databases"), .is_header = true });
 
 		{
 			list_item item;
-			item.label = tr_bpm("Download compatibility database");
-			item.description = tr_bpm("The compatibility status of the games and the newest version of their updates.");
+			item.label = QCoreApplication::translate("bpm", "Download compatibility database");
+			item.description = QCoreApplication::translate("bpm", "The compatibility status of the games and the newest version of their updates.");
 			item.activate = [&win]() { win.game_list()->GetGameCompatibility()->RequestCompatibility(true); };
 			items.push_back(std::move(item));
 		}
 
 		{
 			list_item item;
-			item.label = tr_bpm("Download configuration database");
-			item.description = tr_bpm("The recommended settings of the games (\"Database + Global Configuration\").");
+			item.label = QCoreApplication::translate("bpm", "Download configuration database");
+			item.description = QCoreApplication::translate("bpm", "The recommended settings of the games (\"Database + Global Configuration\").");
 			item.activate = [&win]() { win.game_list()->GetConfigDatabase()->request_config_database(true); };
 			items.push_back(std::move(item));
 		}
 
 		{
 			list_item item;
-			item.label = tr_bpm("Download integrity databases");
-			item.description = tr_bpm("Used to check the integrity of ISO files, games, DLC and updates.");
+			item.label = QCoreApplication::translate("bpm", "Download integrity databases");
+			item.description = QCoreApplication::translate("bpm", "Used to check the integrity of ISO files, games, DLC and updates.");
 			item.activate = [&win]()
 			{
 				win.game_list()->GetIsoIntegrity()->download();
@@ -1238,8 +1233,8 @@ namespace bpm
 
 		{
 			list_item item;
-			item.label = tr_bpm("Download latest patches");
-			item.description = tr_bpm("Updates the patch file (patch.yml) like the patch manager does.");
+			item.label = QCoreApplication::translate("bpm", "Download latest patches");
+			item.description = QCoreApplication::translate("bpm", "Updates the patch file (patch.yml) like the patch manager does.");
 			item.activate = [&win]() { download_patches(win); };
 			items.push_back(std::move(item));
 		}
@@ -1275,7 +1270,7 @@ namespace bpm
 			settings->LoadSettings("");
 		}
 
-		auto page = std::make_unique<list_page>(win, is_game ? tr_bpm("Custom Configuration") : tr_bpm("Settings"), is_game ? game->title : tr_bpm("Global settings"), game);
+		auto page = std::make_unique<list_page>(win, is_game ? QT_TRANSLATE_NOOP("bpm", "Custom Configuration") : QT_TRANSLATE_NOOP("bpm", "Settings"), is_game ? tr_text(game->title) : tr_text(QT_TRANSLATE_NOOP("bpm", "Global settings")), game);
 		auto skip_save = std::make_shared<bool>(false);
 
 		std::vector<sidebar_section> sections;
@@ -1313,21 +1308,21 @@ namespace bpm
 			sections.push_back({ section_name(sec), section_icon(sec), [&win, settings, sec, is_game]() { return build_section_items(win, settings, sec, is_game); } });
 		}
 
-		sections.push_back({ tr_bpm("Gamepads"), QStringLiteral("gamepad-solid.png"), nullptr, [&win, game]() { win.open_pad_settings(game); }, true });
+		sections.push_back({ QT_TRANSLATE_NOOP("bpm", "Gamepads"), QStringLiteral("gamepad-solid.png"), nullptr, [&win, game]() { win.open_pad_settings(game); }, true });
 
 		if (is_game)
 		{
-			sections.push_back({ tr_bpm("Configuration"), QStringLiteral("floppy-disk-solid.png"), [&win, game, serial, skip_save]()
+			sections.push_back({ QT_TRANSLATE_NOOP("bpm", "Configuration"), QStringLiteral("floppy-disk-solid.png"), [&win, game, serial, skip_save]()
 			{
 				std::vector<list_item> items;
 
 				list_item remove;
-				remove.label = tr_bpm("Remove custom configuration");
-				remove.description = tr_bpm("Removes the custom configuration of this game, so it uses the global settings again.");
+				remove.label = QCoreApplication::translate("bpm", "Remove custom configuration");
+				remove.description = QCoreApplication::translate("bpm", "Removes the custom configuration of this game, so it uses the global settings again.");
 				remove.is_danger = true;
 				remove.activate = [&win, game, serial, skip_save]()
 				{
-					win.ask(tr_bpm("Remove Custom Configuration"), tr_bpm("Remove the custom configuration of %0?").arg(game->title), tr_bpm("Remove"), [&win, game, serial, skip_save]()
+					win.ask(QCoreApplication::translate("bpm", "Remove Custom Configuration"), QCoreApplication::translate("bpm", "Remove the custom configuration of %0?").arg(game->title), QCoreApplication::translate("bpm", "Remove"), [&win, game, serial, skip_save]()
 					{
 						*skip_save = true;
 
@@ -1351,23 +1346,23 @@ namespace bpm
 		}
 		else
 		{
-			sections.push_back({ tr_bpm("Big Picture Mode"), QStringLiteral("home.png"), [&win]() { return build_bpm_settings_items(win); } });
+			sections.push_back({ QT_TRANSLATE_NOOP("bpm", "Big Picture Mode"), QStringLiteral("home.png"), [&win]() { return build_bpm_settings_items(win); } });
 
-			sections.push_back({ tr_bpm("Game Patches"), QStringLiteral("sliders-solid.png"), nullptr, [&win]() { win.push_page(make_patches_page(win, nullptr)); } });
+			sections.push_back({ QT_TRANSLATE_NOOP("bpm", "Game Patches"), QStringLiteral("sliders-solid.png"), nullptr, [&win]() { win.push_page(make_patches_page(win, nullptr)); } });
 
-			sections.push_back({ tr_bpm("Updates & Downloads"), QStringLiteral("rotate-left-solid.png"), [&win]() { return build_download_items(win); } });
+			sections.push_back({ QT_TRANSLATE_NOOP("bpm", "Updates & Downloads"), QStringLiteral("rotate-left-solid.png"), [&win]() { return build_download_items(win); } });
 
-			sections.push_back({ tr_bpm("Defaults"), QStringLiteral("rotate-left-solid.png"), [&win, settings]()
+			sections.push_back({ QT_TRANSLATE_NOOP("bpm", "Defaults"), QStringLiteral("rotate-left-solid.png"), [&win, settings]()
 			{
 				std::vector<list_item> items;
 
 				list_item defaults;
-				defaults.label = tr_bpm("Restore default settings");
-				defaults.description = tr_bpm("Resets all emulator settings to their default values.");
+				defaults.label = QCoreApplication::translate("bpm", "Restore default settings");
+				defaults.description = QCoreApplication::translate("bpm", "Resets all emulator settings to their default values.");
 				defaults.is_danger = true;
 				defaults.activate = [&win, settings]()
 				{
-					win.ask(tr_bpm("Restore Defaults"), tr_bpm("Reset all emulator settings to their default values?"), tr_bpm("Reset"), [settings]()
+					win.ask(QCoreApplication::translate("bpm", "Restore Defaults"), QCoreApplication::translate("bpm", "Reset all emulator settings to their default values?"), QCoreApplication::translate("bpm", "Reset"), [settings]()
 					{
 						settings->RestoreDefaults();
 					}, true);
@@ -1406,7 +1401,7 @@ namespace bpm
 
 	std::unique_ptr<page> make_game_options_page(window& win, const game_ptr& game)
 	{
-		auto page = std::make_unique<list_page>(win, tr_bpm("Settings"), game->title, game);
+		auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "Settings"), game->title, game);
 
 		page->set_builder([&win, game]()
 		{
@@ -1417,11 +1412,11 @@ namespace bpm
 			std::vector<list_item> items;
 
 			// Boot
-			items.push_back({ .label = tr_bpm("Boot"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Boot"), .is_header = true });
 
 			{
 				list_item item;
-				item.label = game->info->has_custom_config ? tr_bpm("Boot with custom configuration") : tr_bpm("Boot");
+				item.label = game->info->has_custom_config ? QCoreApplication::translate("bpm", "Boot with custom configuration") : QCoreApplication::translate("bpm", "Boot");
 				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::custom); };
 				items.push_back(std::move(item));
 			}
@@ -1429,14 +1424,14 @@ namespace bpm
 			if (game->info->has_custom_config)
 			{
 				list_item item;
-				item.label = game->info->has_database_config ? tr_bpm("Boot with database + global configuration") : tr_bpm("Boot with global configuration");
+				item.label = game->info->has_database_config ? QCoreApplication::translate("bpm", "Boot with database + global configuration") : QCoreApplication::translate("bpm", "Boot with global configuration");
 				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::database_config); };
 				items.push_back(std::move(item));
 			}
 
 			{
 				list_item item;
-				item.label = tr_bpm("Boot with default configuration");
+				item.label = QCoreApplication::translate("bpm", "Boot with default configuration");
 				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::default_config); };
 				items.push_back(std::move(item));
 			}
@@ -1444,19 +1439,19 @@ namespace bpm
 			if (!game->savestate.empty())
 			{
 				list_item item;
-				item.label = tr_bpm("Boot with last savestate");
-				item.description = tr_bpm("Saved %0").arg(format_date_time(game->savestate_time));
+				item.label = QCoreApplication::translate("bpm", "Boot with last savestate");
+				item.description = QCoreApplication::translate("bpm", "Saved %0").arg(format_date_time(game->savestate_time));
 				item.activate = [&win, game]() { win.launch_game(game, {}, cfg_mode::custom, game->savestate); };
 				items.push_back(std::move(item));
 			}
 
 			// Configuration
-			items.push_back({ .label = tr_bpm("Configuration"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Configuration"), .is_header = true });
 
 			if (!game->info->has_custom_config && game->info->has_database_config)
 			{
 				list_item item;
-				item.label = tr_bpm("Create custom configuration from database settings");
+				item.label = QCoreApplication::translate("bpm", "Create custom configuration from database settings");
 				item.opens_page = true;
 				item.activate = [&win, game]() { win.push_page(make_settings_hub_page(win, game, custom_config_source::database)); };
 				items.push_back(std::move(item));
@@ -1464,8 +1459,8 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = game->info->has_custom_config ? tr_bpm("Change custom configuration") : tr_bpm("Create custom configuration from global settings");
-				item.description = tr_bpm("All emulator settings of this game, in the same sections as the regular settings: CPU, GPU, Audio, I/O, System, Network, Advanced and Emulator.");
+				item.label = game->info->has_custom_config ? QCoreApplication::translate("bpm", "Change custom configuration") : QCoreApplication::translate("bpm", "Create custom configuration from global settings");
+				item.description = QCoreApplication::translate("bpm", "All emulator settings of this game, in the same sections as the regular settings: CPU, GPU, Audio, I/O, System, Network, Advanced and Emulator.");
 				item.opens_page = true;
 				item.activate = [&win, game]() { win.push_page(make_settings_hub_page(win, game, custom_config_source::existing_or_global)); };
 				items.push_back(std::move(item));
@@ -1474,7 +1469,7 @@ namespace bpm
 			if (!game->info->has_custom_config)
 			{
 				list_item item;
-				item.label = tr_bpm("Create custom configuration from default settings");
+				item.label = QCoreApplication::translate("bpm", "Create custom configuration from default settings");
 				item.opens_page = true;
 				item.activate = [&win, game]() { win.push_page(make_settings_hub_page(win, game, custom_config_source::default_settings)); };
 				items.push_back(std::move(item));
@@ -1482,28 +1477,28 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = game->info->has_custom_pad_config ? tr_bpm("Change custom gamepad configuration") : tr_bpm("Create custom gamepad configuration");
-				item.description = tr_bpm("Handlers, devices and button bindings of all players, only for this game.");
+				item.label = game->info->has_custom_pad_config ? QCoreApplication::translate("bpm", "Change custom gamepad configuration") : QCoreApplication::translate("bpm", "Create custom gamepad configuration");
+				item.description = QCoreApplication::translate("bpm", "Handlers, devices and button bindings of all players, only for this game.");
 				item.activate = [&win, game]() { win.open_pad_settings(game); };
 				items.push_back(std::move(item));
 			}
 
 			{
 				list_item item;
-				item.label = tr_bpm("Manage game patches");
+				item.label = QCoreApplication::translate("bpm", "Manage game patches");
 				item.opens_page = true;
 				item.activate = [&win, game]() { win.push_page(make_patches_page(win, game)); };
 				items.push_back(std::move(item));
 			}
 
 			// Tools
-			items.push_back({ .label = tr_bpm("Tools"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Tools"), .is_header = true });
 
 			if (!game->info->is_iso_file)
 			{
 				list_item item;
-				item.label = tr_bpm("Create LLVM cache");
-				item.description = tr_bpm("Compiles the PPU and SPU caches of the game now, so it starts faster later.");
+				item.label = QCoreApplication::translate("bpm", "Create LLVM cache");
+				item.description = QCoreApplication::translate("bpm", "Compiles the PPU and SPU caches of the game now, so it starts faster later.");
 				item.enabled = []() { return Emu.IsStopped(); };
 				item.activate = [&win, game]() { win.build_cache(game); };
 				items.push_back(std::move(item));
@@ -1511,14 +1506,14 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = tr_bpm("Collections");
+				item.label = QCoreApplication::translate("bpm", "Collections");
 				item.opens_page = true;
 				item.activate = [&win, game]() { win.push_page(make_collections_page(win, game)); };
 				items.push_back(std::move(item));
 			}
 
 			// Remove
-			items.push_back({ .label = tr_bpm("Remove"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Remove"), .is_header = true });
 
 			const auto remove_item = [&win, game](QString label, QString question, std::function<void()> action)
 			{
@@ -1528,7 +1523,7 @@ namespace bpm
 				item.enabled = [serial = game->info->serial]() { return !game_list_actions::IsGameRunning(serial); };
 				item.activate = [&win, label, question, action = std::move(action), title = game->title]()
 				{
-					win.ask(label, question.arg(title), tr_bpm("Remove"), [&win, action]()
+					win.ask(label, question.arg(title), QCoreApplication::translate("bpm", "Remove"), [&win, action]()
 					{
 						action();
 						play_ui_sound(ui_sound::ok);
@@ -1541,7 +1536,7 @@ namespace bpm
 			{
 				if (game->info->has_custom_config)
 				{
-					items.push_back(remove_item(tr_bpm("Remove custom configuration"), tr_bpm("Remove the custom configuration of %0?"), [&win, game, actions, serial]()
+					items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove custom configuration"), QCoreApplication::translate("bpm", "Remove the custom configuration of %0?"), [&win, game, actions, serial]()
 					{
 						if (actions->RemoveCustomConfiguration(serial, game->info, false))
 						{
@@ -1552,7 +1547,7 @@ namespace bpm
 
 				if (game->info->has_custom_pad_config)
 				{
-					items.push_back(remove_item(tr_bpm("Remove custom gamepad configuration"), tr_bpm("Remove the custom gamepad configuration of %0?"), [&win, game, actions, serial]()
+					items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove custom gamepad configuration"), QCoreApplication::translate("bpm", "Remove the custom gamepad configuration of %0?"), [&win, game, actions, serial]()
 					{
 						if (actions->RemoveCustomPadConfiguration(serial, game->info, false))
 						{
@@ -1563,21 +1558,21 @@ namespace bpm
 
 				if (!fs::get_path_if_dir(rpcs3::utils::get_cache_dir_by_serial(serial)).empty())
 				{
-					items.push_back(remove_item(tr_bpm("Remove shader cache"), tr_bpm("Remove the shader cache of %0?"), [actions, serial]() { actions->RemoveShaderCache(serial, false); }));
-					items.push_back(remove_item(tr_bpm("Remove PPU cache"), tr_bpm("Remove the PPU cache of %0?"), [actions, serial]() { actions->RemovePPUCache(serial, false); }));
-					items.push_back(remove_item(tr_bpm("Remove SPU cache"), tr_bpm("Remove the SPU cache of %0?"), [actions, serial]() { actions->RemoveSPUCache(serial, false); }));
+					items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove shader cache"), QCoreApplication::translate("bpm", "Remove the shader cache of %0?"), [actions, serial]() { actions->RemoveShaderCache(serial, false); }));
+					items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove PPU cache"), QCoreApplication::translate("bpm", "Remove the PPU cache of %0?"), [actions, serial]() { actions->RemovePPUCache(serial, false); }));
+					items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove SPU cache"), QCoreApplication::translate("bpm", "Remove the SPU cache of %0?"), [actions, serial]() { actions->RemoveSPUCache(serial, false); }));
 				}
 
 				if (!rpcs3::utils::get_dir_list(rpcs3::utils::get_hdd1_cache_dir(), serial).empty())
 				{
-					items.push_back(remove_item(tr_bpm("Remove HDD1 cache"), tr_bpm("Remove the HDD1 cache of %0?"), [actions, serial]() { actions->RemoveHDD1Cache(serial, false); }));
+					items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove HDD1 cache"), QCoreApplication::translate("bpm", "Remove the HDD1 cache of %0?"), [actions, serial]() { actions->RemoveHDD1Cache(serial, false); }));
 				}
 
-				items.push_back(remove_item(tr_bpm("Remove all caches"), tr_bpm("Remove all caches of %0?"), [actions, serial]() { actions->RemoveAllCaches(serial, false); }));
+				items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove all caches"), QCoreApplication::translate("bpm", "Remove all caches of %0?"), [actions, serial]() { actions->RemoveAllCaches(serial, false); }));
 
 				if (!fs::get_path_if_dir(rpcs3::utils::get_savestates_dir(serial)).empty())
 				{
-					items.push_back(remove_item(tr_bpm("Remove savestates"), tr_bpm("Remove all savestates of %0?"), [&win, actions, serial]()
+					items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove savestates"), QCoreApplication::translate("bpm", "Remove all savestates of %0?"), [&win, actions, serial]()
 					{
 						actions->SetContentList(game_list_actions::content_type::SAVESTATES, {});
 						actions->RemoveContentList(serial, false);
@@ -1587,11 +1582,11 @@ namespace bpm
 			}
 
 			// Manage
-			items.push_back({ .label = tr_bpm("Manage"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Manage"), .is_header = true });
 
 			{
 				list_item item;
-				item.label = tr_bpm("Path");
+				item.label = QCoreApplication::translate("bpm", "Path");
 				item.description = QString::fromStdString(game->info->path);
 				item.value = [path = QString::fromStdString(game->info->path)]() { return path; };
 				items.push_back(std::move(item));
@@ -1599,14 +1594,14 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = tr_bpm("Rename in game list");
-				item.description = tr_bpm("Changes the title shown for this game. Clear the text to use the original title.");
+				item.label = QCoreApplication::translate("bpm", "Rename in game list");
+				item.description = QCoreApplication::translate("bpm", "Changes the title shown for this game. Clear the text to use the original title.");
 				item.activate = [&win, game, qserial]()
 				{
 					const QString original = QString::fromStdString(game->info->name).simplified();
 
 					win.ask_text({
-						.title = tr_bpm("Rename Title"),
+						.title = QCoreApplication::translate("bpm", "Rename Title"),
 						.description = QStringLiteral("%0\n%1").arg(original).arg(qserial),
 						.text = game->title,
 						.max_length = 128,
@@ -1635,10 +1630,10 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = tr_bpm("Reset time played");
+				item.label = QCoreApplication::translate("bpm", "Reset time played");
 				item.activate = [&win, game, qserial]()
 				{
-					win.ask(tr_bpm("Confirm Reset"), tr_bpm("Reset time played?\n\n%0 [%1]").arg(game->title).arg(qserial), tr_bpm("Reset"), [&win, qserial]()
+					win.ask(QCoreApplication::translate("bpm", "Confirm Reset"), QCoreApplication::translate("bpm", "Reset time played?\n\n%0 [%1]").arg(game->title).arg(qserial), QCoreApplication::translate("bpm", "Reset"), [&win, qserial]()
 					{
 						win.get_persistent_settings()->SetPlaytime(qserial, 0, false);
 						win.get_persistent_settings()->SetLastPlayed(qserial, 0, true);
@@ -1651,8 +1646,8 @@ namespace bpm
 			if (game->hidden)
 			{
 				list_item item;
-				item.label = tr_bpm("Show game in game list");
-				item.description = tr_bpm("Shows this hidden game in the library again.");
+				item.label = QCoreApplication::translate("bpm", "Show game in game list");
+				item.description = QCoreApplication::translate("bpm", "Shows this hidden game in the library again.");
 				item.activate = [&win, game]()
 				{
 					win.library().set_hidden(game, false);
@@ -1663,11 +1658,11 @@ namespace bpm
 			else
 			{
 				list_item item;
-				item.label = tr_bpm("Hide game in game list");
-				item.description = tr_bpm("Hidden games can be shown again from the filters of the library.");
+				item.label = QCoreApplication::translate("bpm", "Hide game in game list");
+				item.description = QCoreApplication::translate("bpm", "Hidden games can be shown again from the filters of the library.");
 				item.activate = [&win, game]()
 				{
-					win.ask(tr_bpm("Hide Game"), tr_bpm("Hide %0 in the game list?").arg(game->title), tr_bpm("Hide"), [&win, game]()
+					win.ask(QCoreApplication::translate("bpm", "Hide Game"), QCoreApplication::translate("bpm", "Hide %0 in the game list?").arg(game->title), QCoreApplication::translate("bpm", "Hide"), [&win, game]()
 					{
 						win.pop_to_root();
 						win.library().set_hidden(game, true);
@@ -1685,8 +1680,8 @@ namespace bpm
 	// Collections
 	std::unique_ptr<page> make_collections_page(window& win, const game_ptr& game)
 	{
-		auto page = std::make_unique<list_page>(win, tr_bpm("Collections"), game->title, game);
-		page->set_empty_text(tr_bpm("There are no collections yet."));
+		auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "Collections"), game->title, game);
+		page->set_empty_text(QT_TRANSLATE_NOOP("bpm", "There are no collections yet."));
 
 		page->set_builder([&win, game]()
 		{
@@ -1704,18 +1699,18 @@ namespace bpm
 			}
 
 			list_item create;
-			create.label = tr_bpm("New collection...");
-			create.description = tr_bpm("Creates a new collection and adds this game to it.");
+			create.label = QCoreApplication::translate("bpm", "New collection...");
+			create.description = QCoreApplication::translate("bpm", "Creates a new collection and adds this game to it.");
 			create.activate = [&win, game]()
 			{
 				win.ask_text({
-					.title = tr_bpm("New Collection"),
-					.description = tr_bpm("Enter the name of the new collection."),
+					.title = QCoreApplication::translate("bpm", "New Collection"),
+					.description = QCoreApplication::translate("bpm", "Enter the name of the new collection."),
 					.max_length = 64,
 					.validate = [&win](const QString& text) -> QString
 					{
-						if (text.trimmed().isEmpty()) return tr_bpm("The name can't be empty.");
-						if (win.library().collections().contains(text.trimmed())) return tr_bpm("A collection with this name already exists.");
+						if (text.trimmed().isEmpty()) return QCoreApplication::translate("bpm", "The name can't be empty.");
+						if (win.library().collections().contains(text.trimmed())) return QCoreApplication::translate("bpm", "A collection with this name already exists.");
 						return {};
 					},
 					.accepted = [&win, game](const QString& text)
@@ -1769,13 +1764,13 @@ namespace bpm
 
 		QString patch_title_name(const std::string& title)
 		{
-			return title == patch_key::all ? tr_bpm("All Titles") : QString::fromStdString(title);
+			return title == patch_key::all ? QCoreApplication::translate("bpm", "All Titles") : QString::fromStdString(title);
 		}
 
 		QString patch_serial_name(const std::string& serial, const std::string& version)
 		{
-			const QString s = serial == patch_key::all ? tr_bpm("All Serials") : QString::fromStdString(serial);
-			const QString v = version == patch_key::all ? tr_bpm("All Versions") : tr_bpm("Version %0").arg(QString::fromStdString(version));
+			const QString s = serial == patch_key::all ? QCoreApplication::translate("bpm", "All Serials") : QString::fromStdString(serial);
+			const QString v = version == patch_key::all ? QCoreApplication::translate("bpm", "All Versions") : QCoreApplication::translate("bpm", "Version %0").arg(QString::fromStdString(version));
 			return s + QStringLiteral("  |  ") + v;
 		}
 
@@ -1796,8 +1791,8 @@ namespace bpm
 
 		std::unique_ptr<page> make_patch_list_page(window& win, const QString& subtitle, const game_ptr& game, std::shared_ptr<patch_engine::patch_map> map, std::vector<patch_ref> found, patch_grouping grouping)
 		{
-			auto page = std::make_unique<list_page>(win, tr_bpm("Patches"), subtitle, game);
-			page->set_empty_text(tr_bpm("There are no patches for this game and version.\nYou can download the latest patches in the Patch Manager of the regular RPCS3 window."));
+			auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "Patches"), subtitle, game);
+			page->set_empty_text(QT_TRANSLATE_NOOP("bpm", "There are no patches for this game and version.\nYou can download the latest patches in the Patch Manager of the regular RPCS3 window."));
 
 			const auto section_key = [grouping](const patch_ref& ref)
 			{
@@ -1856,9 +1851,9 @@ namespace bpm
 
 				QStringList description;
 				if (grouping == patch_grouping::by_title) description << patch_serial_name(ref.serial, ref.version);
-				if (!info.author.empty()) description << tr_bpm("Author: %0").arg(QString::fromStdString(info.author));
-				if (!info.patch_version.empty()) description << tr_bpm("Patch version: %0").arg(QString::fromStdString(info.patch_version));
-				if (!ref.group.empty()) description << tr_bpm("Group: %0 (only one patch of a group can be enabled)").arg(QString::fromStdString(ref.group));
+				if (!info.author.empty()) description << QCoreApplication::translate("bpm", "Author: %0").arg(QString::fromStdString(info.author));
+				if (!info.patch_version.empty()) description << QCoreApplication::translate("bpm", "Patch version: %0").arg(QString::fromStdString(info.patch_version));
+				if (!ref.group.empty()) description << QCoreApplication::translate("bpm", "Group: %0 (only one patch of a group can be enabled)").arg(QString::fromStdString(ref.group));
 				if (!info.notes.empty()) description << QString() << QString::fromStdString(info.notes).trimmed();
 				item.description = description.join('\n');
 
@@ -1931,7 +1926,7 @@ namespace bpm
 
 					list_item value_item;
 					value_item.label = QStringLiteral("      ") + QString::fromStdString(key);
-					value_item.description = tr_bpm("A configurable value of \"%0\". It is used when the patch is enabled.").arg(QString::fromStdString(ref.description));
+					value_item.description = QCoreApplication::translate("bpm", "A configurable value of \"%0\". It is used when the patch is enabled.").arg(QString::fromStdString(ref.description));
 					value_item.value = [config_ref, format]() { return format(config_ref()); };
 
 					const bool is_enum = default_value.type == patch_configurable_type::double_enum || default_value.type == patch_configurable_type::long_enum;
@@ -2011,8 +2006,8 @@ namespace bpm
 
 		std::unique_ptr<page> make_patch_titles_page(window& win)
 		{
-			auto page = std::make_unique<list_page>(win, tr_bpm("Game Patches"), tr_bpm("All patches"));
-			page->set_empty_text(tr_bpm("There are no patches.\nYou can download the latest patches in the Patch Manager of the regular RPCS3 window."));
+			auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "Game Patches"), QT_TRANSLATE_NOOP("bpm", "All patches"));
+			page->set_empty_text(QT_TRANSLATE_NOOP("bpm", "There are no patches.\nYou can download the latest patches in the Patch Manager of the regular RPCS3 window."));
 
 			auto map = load_patch_map();
 
@@ -2056,11 +2051,11 @@ namespace bpm
 
 					if (is_all && !std::exchange(all_header, true))
 					{
-						items.push_back({ .label = tr_bpm("Global"), .is_header = true });
+						items.push_back({ .label = QCoreApplication::translate("bpm", "Global"), .is_header = true });
 					}
 					else if (!is_all && !std::exchange(games_header, true))
 					{
-						items.push_back({ .label = tr_bpm("Games"), .is_header = true });
+						items.push_back({ .label = QCoreApplication::translate("bpm", "Games"), .is_header = true });
 					}
 
 					const u32 count = counts[title].first;
@@ -2068,8 +2063,8 @@ namespace bpm
 
 					list_item item;
 					item.label = patch_title_name(title);
-					item.description = is_all ? tr_bpm("Patches that can be applied to any game.") : QString();
-					item.value = [count, enabled]() { return enabled ? tr_bpm("%0 of %1 enabled").arg(enabled).arg(count) : tr_bpm("%0 patches").arg(count); };
+					item.description = is_all ? QCoreApplication::translate("bpm", "Patches that can be applied to any game.") : QString();
+					item.value = [count, enabled]() { return enabled ? QCoreApplication::translate("bpm", "%0 of %1 enabled").arg(enabled).arg(count) : QCoreApplication::translate("bpm", "%0 patches").arg(count); };
 					item.opens_page = true;
 					item.activate = [&win, map, title]()
 					{

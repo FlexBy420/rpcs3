@@ -29,6 +29,7 @@ namespace bpm
 		QPixmap backdrop() const override;
 		game_ptr focused_game() const override { return m_game; }
 		void on_library_changed() override;
+		void on_language_changed() override { build_actions(); }
 
 	private:
 		struct action

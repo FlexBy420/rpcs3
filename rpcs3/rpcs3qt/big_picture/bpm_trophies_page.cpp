@@ -34,11 +34,6 @@ LOG_CHANNEL(gui_log, "GUI");
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static constexpr qreal row_h = 128.0;
 	static constexpr qreal list_top = main_page::content_top + 20.0;
 
@@ -68,10 +63,10 @@ namespace bpm
 	{
 		switch (grade)
 		{
-		case 'P': return tr_bpm("Platinum");
-		case 'G': return tr_bpm("Gold");
-		case 'S': return tr_bpm("Silver");
-		default: return tr_bpm("Bronze");
+		case 'P': return QCoreApplication::translate("bpm", "Platinum");
+		case 'G': return QCoreApplication::translate("bpm", "Gold");
+		case 'S': return QCoreApplication::translate("bpm", "Silver");
+		default: return QCoreApplication::translate("bpm", "Bronze");
 		}
 	}
 
@@ -216,7 +211,7 @@ namespace bpm
 				}
 				else
 				{
-					trophy.group = tr_bpm("Group %0").arg(QString::fromStdString(group_id));
+					trophy.group = QCoreApplication::translate("bpm", "Group %0").arg(QString::fromStdString(group_id));
 				}
 
 				game->has_groups = true;
@@ -408,12 +403,12 @@ namespace bpm
 		{
 			if (s_in_progress)
 			{
-				return tr_bpm("Syncing...");
+				return QCoreApplication::translate("bpm", "Syncing...");
 			}
 
 			if (const qint64 remaining = cooldown_remaining_ms(all))
 			{
-				return tr_bpm("%0s").arg((remaining + 999) / 1000);
+				return QCoreApplication::translate("bpm", "%0s").arg((remaining + 999) / 1000);
 			}
 
 			return {};
@@ -425,7 +420,7 @@ namespace bpm
 
 			if (g_cfg_rpcn.get_npid().empty() || g_cfg_rpcn.get_password().empty())
 			{
-				win.show_message(tr_bpm("Account Not Configured"), tr_bpm("Please configure your RPCN account before %0.").arg(what), true);
+				win.show_message(QCoreApplication::translate("bpm", "Account Not Configured"), QCoreApplication::translate("bpm", "Please configure your RPCN account before %0.").arg(what), true);
 				return false;
 			}
 
@@ -436,12 +431,12 @@ namespace bpm
 		{
 			if (const auto result = rpcn->wait_for_connection(); result != rpcn::rpcn_state::failure_no_failure)
 			{
-				return tr_bpm("Failed to connect to RPCN server:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
+				return QCoreApplication::translate("bpm", "Failed to connect to RPCN server:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
 			}
 
 			if (const auto result = rpcn->wait_for_authentified(); result != rpcn::rpcn_state::failure_no_failure)
 			{
-				return tr_bpm("Failed to authenticate with RPCN:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
+				return QCoreApplication::translate("bpm", "Failed to authenticate with RPCN:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
 			}
 
 			return {};
@@ -454,7 +449,7 @@ namespace bpm
 				communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 1] < '0' || communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 1] > '9' ||
 				communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 2] < '0' || communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 2] > '9')
 			{
-				return tr_bpm("Invalid communication ID: %0").arg(QString::fromStdString(communication_id));
+				return QCoreApplication::translate("bpm", "Invalid communication ID: %0").arg(QString::fromStdString(communication_id));
 			}
 
 			SceNpCommunicationId comm_id{};
@@ -471,7 +466,7 @@ namespace bpm
 
 			if (!usr.Load(tropusr_path, tropconf_path).success)
 			{
-				return tr_bpm("Failed to load the local trophy data for %0.").arg(name);
+				return QCoreApplication::translate("bpm", "Failed to load the local trophy data for %0.").arg(name);
 			}
 
 			const u32 trophy_count = usr.GetTrophiesCount();
@@ -489,7 +484,7 @@ namespace bpm
 
 			if (!rpcn->is_connected() || !rpcn->is_authentified())
 			{
-				return tr_bpm("The RPCN connection was lost while synchronizing %0.").arg(name);
+				return QCoreApplication::translate("bpm", "The RPCN connection was lost while synchronizing %0.").arg(name);
 			}
 
 			bool changed = false;
@@ -503,7 +498,7 @@ namespace bpm
 
 				if (!usr.UnlockTrophy(id, static_cast<u64>(timestamp), static_cast<u64>(timestamp)))
 				{
-					return tr_bpm("Failed to apply trophy %0 received from RPCN for %1.").arg(id).arg(name);
+					return QCoreApplication::translate("bpm", "Failed to apply trophy %0 received from RPCN for %1.").arg(id).arg(name);
 				}
 
 				changed = true;
@@ -511,7 +506,7 @@ namespace bpm
 
 			if (changed && !usr.Save(tropusr_path))
 			{
-				return tr_bpm("Failed to save the synchronized local trophy data for %0.").arg(name);
+				return QCoreApplication::translate("bpm", "Failed to save the synchronized local trophy data for %0.").arg(name);
 			}
 
 			gui_log.notice("Big Picture Mode: synchronized trophies of %s with RPCN (changed=%d)", communication_id, changed);
@@ -535,23 +530,23 @@ namespace bpm
 		{
 			if (s_in_progress)
 			{
-				win.show_message(tr_bpm("RPCN Trophy Synchronization"), tr_bpm("A trophy synchronization is already in progress."));
+				win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "A trophy synchronization is already in progress."));
 				return;
 			}
 
 			if (const qint64 remaining = cooldown_remaining_ms(all))
 			{
-				win.show_message(tr_bpm("RPCN Trophy Synchronization"), tr_bpm("Please wait %0 second(s) before synchronizing trophies again.").arg((remaining + 999) / 1000));
+				win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "Please wait %0 second(s) before synchronizing trophies again.").arg((remaining + 999) / 1000));
 				return;
 			}
 
 			if (games.empty())
 			{
-				win.show_message(tr_bpm("RPCN Trophy Synchronization"), tr_bpm("There are no local trophy sets to synchronize."));
+				win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "There are no local trophy sets to synchronize."));
 				return;
 			}
 
-			if (!account_configured(win, tr_bpm("synchronizing trophies")))
+			if (!account_configured(win, QCoreApplication::translate("bpm", "synchronizing trophies")))
 			{
 				return;
 			}
@@ -562,7 +557,7 @@ namespace bpm
 			const usz count = games.size();
 			const QString single_name = count == 1 ? games[0].name : QString();
 
-			win.run_async<sync_result>(tr_bpm("Synchronizing trophies with RPCN..."), [games = std::move(games), user = Emu.GetUsr()]()
+			win.run_async<sync_result>(QCoreApplication::translate("bpm", "Synchronizing trophies with RPCN..."), [games = std::move(games), user = Emu.GetUsr()]()
 			{
 				sync_result result;
 				const auto rpcn = rpcn::rpcn_client::get_instance(0);
@@ -598,7 +593,7 @@ namespace bpm
 
 				if (!result.error.isEmpty())
 				{
-					win.show_message(tr_bpm("Error Connecting to RPCN!"), result.error, true);
+					win.show_message(QCoreApplication::translate("bpm", "Error Connecting to RPCN!"), result.error, true);
 					return;
 				}
 
@@ -610,13 +605,13 @@ namespace bpm
 				if (count == 1)
 				{
 					if (result.failures.isEmpty())
-						win.show_message(tr_bpm("RPCN Trophy Synchronization"), tr_bpm("Trophies for %0 have been successfully synchronized with RPCN.").arg(single_name));
+						win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "Trophies for %0 have been successfully synchronized with RPCN.").arg(single_name));
 					else
-						win.show_message(tr_bpm("Trophy Synchronization Failed"), result.failures.front(), true);
+						win.show_message(QCoreApplication::translate("bpm", "Trophy Synchronization Failed"), result.failures.front(), true);
 					return;
 				}
 
-				QString summary = tr_bpm("Successfully synchronized %0 of %1 games with RPCN.").arg(result.synced).arg(count);
+				QString summary = QCoreApplication::translate("bpm", "Successfully synchronized %0 of %1 games with RPCN.").arg(result.synced).arg(count);
 
 				if (!result.failures.isEmpty())
 				{
@@ -625,31 +620,31 @@ namespace bpm
 
 					if (result.failures.size() > max_listed)
 					{
-						summary += "\n" + tr_bpm("...and %0 more").arg(result.failures.size() - max_listed);
+						summary += "\n" + QCoreApplication::translate("bpm", "...and %0 more").arg(result.failures.size() - max_listed);
 					}
 				}
 
-				win.show_message(tr_bpm("RPCN Trophy Synchronization"), summary, !result.failures.isEmpty());
+				win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), summary, !result.failures.isEmpty());
 			});
 		}
 
 		static void delete_online(window& win, std::string communication_id, QString name)
 		{
-			if (!account_configured(win, tr_bpm("deleting online trophies")))
+			if (!account_configured(win, QCoreApplication::translate("bpm", "deleting online trophies")))
 			{
 				return;
 			}
 
 			const bool delete_all = communication_id.empty();
-			const QString note = tr_bpm("This only removes trophies stored on RPCN. Your local RPCS3 trophy data will not be deleted.\n\n"
+			const QString note = QCoreApplication::translate("bpm", "This only removes trophies stored on RPCN. Your local RPCS3 trophy data will not be deleted.\n\n"
 				"If trophy synchronization runs again, your local trophies may be uploaded to RPCN again.");
 			const QString question = delete_all
-				? tr_bpm("Are you sure you want to delete all trophies synchronized to RPCN for account \"%0\"?").arg(QString::fromStdString(g_cfg_rpcn.get_npid()))
-				: tr_bpm("Are you sure you want to delete the trophies synchronized to RPCN for:\n%0\n\nCommunication ID: %1").arg(name, QString::fromStdString(communication_id));
+				? QCoreApplication::translate("bpm", "Are you sure you want to delete all trophies synchronized to RPCN for account \"%0\"?").arg(QString::fromStdString(g_cfg_rpcn.get_npid()))
+				: QCoreApplication::translate("bpm", "Are you sure you want to delete the trophies synchronized to RPCN for:\n%0\n\nCommunication ID: %1").arg(name, QString::fromStdString(communication_id));
 
-			win.ask(tr_bpm("Delete Online Trophies"), question + "\n\n" + note, tr_bpm("Delete"), [&win, communication_id = std::move(communication_id), name = std::move(name), delete_all]()
+			win.ask(QCoreApplication::translate("bpm", "Delete Online Trophies"), question + "\n\n" + note, QCoreApplication::translate("bpm", "Delete"), [&win, communication_id = std::move(communication_id), name = std::move(name), delete_all]()
 			{
-				win.run_async<QString>(tr_bpm("Deleting trophies from RPCN..."), [communication_id]()
+				win.run_async<QString>(QCoreApplication::translate("bpm", "Deleting trophies from RPCN..."), [communication_id]()
 				{
 					const auto rpcn = rpcn::rpcn_client::get_instance(0);
 
@@ -661,22 +656,22 @@ namespace bpm
 					switch (rpcn->delete_trophies(communication_id))
 					{
 					case rpcn::ErrorType::NoError: return QString();
-					case rpcn::ErrorType::InvalidInput: return tr_bpm("Failed to delete RPCN trophies:\n%0").arg(tr_bpm("The communication ID is invalid."));
-					case rpcn::ErrorType::DbFail: return tr_bpm("Failed to delete RPCN trophies:\n%0").arg(tr_bpm("A database related error happened on the server."));
-					default: return tr_bpm("Failed to delete RPCN trophies:\n%0").arg(tr_bpm("An unknown error occurred."));
+					case rpcn::ErrorType::InvalidInput: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("bpm", "The communication ID is invalid."));
+					case rpcn::ErrorType::DbFail: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("bpm", "A database related error happened on the server."));
+					default: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("bpm", "An unknown error occurred."));
 					}
 				},
 				[&win, communication_id, name, delete_all](QString error)
 				{
 					if (!error.isEmpty())
 					{
-						win.show_message(tr_bpm("Trophy Deletion Failed"), error, true);
+						win.show_message(QCoreApplication::translate("bpm", "Trophy Deletion Failed"), error, true);
 						return;
 					}
 
-					win.show_message(tr_bpm("RPCN Trophies Deleted"), delete_all
-						? tr_bpm("All trophies synchronized to RPCN have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
-						: tr_bpm("The RPCN trophies for %0 (%1) have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
+					win.show_message(QCoreApplication::translate("bpm", "RPCN Trophies Deleted"), delete_all
+						? QCoreApplication::translate("bpm", "All trophies synchronized to RPCN have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
+						: QCoreApplication::translate("bpm", "The RPCN trophies for %0 (%1) have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
 							.arg(name, QString::fromStdString(communication_id)));
 				});
 			}, true);
@@ -684,13 +679,13 @@ namespace bpm
 
 		static void add_items(window& win, std::vector<list_item>& items, const std::shared_ptr<trophy_game>& game, const std::vector<std::shared_ptr<trophy_game>>* all_games, std::function<void()> done)
 		{
-			items.push_back({ .label = tr_bpm("RPCN"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "RPCN"), .is_header = true });
 
 			if (game)
 			{
 				list_item item;
-				item.label = tr_bpm("Sync This Game to RPCN");
-				item.description = tr_bpm("Uploads the trophies earned here to RPCN and downloads the ones earned elsewhere.");
+				item.label = QCoreApplication::translate("bpm", "Sync This Game to RPCN");
+				item.description = QCoreApplication::translate("bpm", "Uploads the trophies earned here to RPCN and downloads the ones earned elsewhere.");
 				item.value = []() { return blocked_reason(false); };
 				item.enabled = []() { return blocked_reason(false).isEmpty(); };
 				item.activate = [&win, game, done]()
@@ -703,8 +698,8 @@ namespace bpm
 			if (all_games)
 			{
 				list_item item;
-				item.label = tr_bpm("Sync All to RPCN");
-				item.description = tr_bpm("Synchronizes the trophies of every game with RPCN. Can be used once every 5 minutes.");
+				item.label = QCoreApplication::translate("bpm", "Sync All to RPCN");
+				item.description = QCoreApplication::translate("bpm", "Synchronizes the trophies of every game with RPCN. Can be used once every 5 minutes.");
 				item.value = []() { return blocked_reason(true); };
 				item.enabled = []() { return blocked_reason(true).isEmpty(); };
 				item.activate = [&win, all_games, done]()
@@ -724,8 +719,8 @@ namespace bpm
 			if (game)
 			{
 				list_item item;
-				item.label = tr_bpm("Delete RPCN Trophies for This Game");
-				item.description = tr_bpm("Removes this game's trophies from RPCN. Your local trophies stay.");
+				item.label = QCoreApplication::translate("bpm", "Delete RPCN Trophies for This Game");
+				item.description = QCoreApplication::translate("bpm", "Removes this game's trophies from RPCN. Your local trophies stay.");
 				item.is_danger = true;
 				item.activate = [&win, game]() { delete_online(win, game->communication_id, game->name); };
 				items.push_back(std::move(item));
@@ -734,8 +729,8 @@ namespace bpm
 			if (all_games)
 			{
 				list_item item;
-				item.label = tr_bpm("Delete All Online Trophies");
-				item.description = tr_bpm("Removes all trophies of your account from RPCN. Your local trophies stay.");
+				item.label = QCoreApplication::translate("bpm", "Delete All Online Trophies");
+				item.description = QCoreApplication::translate("bpm", "Removes all trophies of your account from RPCN. Your local trophies stay.");
 				item.is_danger = true;
 				item.activate = [&win]() { delete_online(win, {}, {}); };
 				items.push_back(std::move(item));
@@ -826,10 +821,10 @@ namespace bpm
 	{
 		switch (m_sort)
 		{
-		case sort_mode::last_earned: return tr_bpm("Last earned");
-		case sort_mode::name: return tr_bpm("Name");
-		case sort_mode::progress: return tr_bpm("Progress");
-		case sort_mode::earned: return tr_bpm("Trophies earned");
+		case sort_mode::last_earned: return QCoreApplication::translate("bpm", "Last earned");
+		case sort_mode::name: return QCoreApplication::translate("bpm", "Name");
+		case sort_mode::progress: return QCoreApplication::translate("bpm", "Progress");
+		case sort_mode::earned: return QCoreApplication::translate("bpm", "Trophies earned");
 		case sort_mode::count: break;
 		}
 		return {};
@@ -911,25 +906,25 @@ namespace bpm
 	void trophies_page::open_options()
 	{
 		const std::shared_ptr<trophy_game> game = m_selected < m_games.size() ? m_games[m_selected] : nullptr;
-		auto options = std::make_unique<list_page>(m_window, tr_bpm("Trophy Options"), game ? game->name : QString());
+		auto options = std::make_unique<list_page>(m_window, QT_TRANSLATE_NOOP("bpm", "Trophy Options"), game ? game->name : QString());
 
 		options->set_builder([this, game]()
 		{
 			std::vector<list_item> items;
 
-			items.push_back({ .label = tr_bpm("Trophies"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Trophies"), .is_header = true });
 
 			{
 				list_item item;
-				item.label = tr_bpm("Refresh");
-				item.description = tr_bpm("Reads the trophy data of all games again.");
+				item.label = QCoreApplication::translate("bpm", "Refresh");
+				item.description = QCoreApplication::translate("bpm", "Reads the trophy data of all games again.");
 				item.activate = [this]() { reload(); };
 				items.push_back(std::move(item));
 			}
 
 			{
 				list_item item;
-				item.label = tr_bpm("Sort by");
+				item.label = QCoreApplication::translate("bpm", "Sort by");
 				item.value = [this]() { return sort_name(); };
 				item.change = [this](int dir)
 				{
@@ -937,7 +932,7 @@ namespace bpm
 					m_sort = static_cast<sort_mode>(((static_cast<int>(m_sort) + dir) % count + count) % count);
 					sort();
 				};
-				make_dropdown(item, []() { return std::vector<QString>{ tr_bpm("Last earned"), tr_bpm("Name"), tr_bpm("Progress"), tr_bpm("Trophies earned") }; },
+				make_dropdown(item, []() { return std::vector<QString>{ QCoreApplication::translate("bpm", "Last earned"), QCoreApplication::translate("bpm", "Name"), QCoreApplication::translate("bpm", "Progress"), QCoreApplication::translate("bpm", "Trophies earned") }; },
 					[this]() { return static_cast<int>(m_sort); });
 				items.push_back(std::move(item));
 			}
@@ -951,11 +946,11 @@ namespace bpm
 
 	std::vector<hint> trophies_page::hints() const
 	{
-		std::vector<hint> result{ { button::square, tr_bpm("Options") }, { button::triangle, tr_bpm("Sort: %0").arg(sort_name()) } };
+		std::vector<hint> result{ { button::square, QCoreApplication::translate("bpm", "Options") }, { button::triangle, QCoreApplication::translate("bpm", "Sort: %0").arg(sort_name()) } };
 
 		if (!m_games.empty())
 		{
-			result.push_back({ button::confirm, tr_bpm("Trophies") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Trophies") });
 		}
 
 		return result;
@@ -975,7 +970,7 @@ namespace bpm
 		{
 			p.setFont(make_font(28));
 			draw_text_shadowed(p, QRectF(0, size.height() / 2 - 60, size.width(), 60), Qt::AlignCenter,
-				m_loading ? tr_bpm("Loading trophies...") : tr_bpm("No trophies yet. Trophies appear here once you started a game that supports them."), colors::text_dim);
+				m_loading ? QCoreApplication::translate("bpm", "Loading trophies...") : QCoreApplication::translate("bpm", "No trophies yet. Trophies appear here once you started a game that supports them."), colors::text_dim);
 			p.restore();
 			return;
 		}
@@ -1000,12 +995,12 @@ namespace bpm
 			draw_panel(p, panel);
 			p.setPen(colors::text);
 			p.setFont(make_font(20, QFont::Bold, 2.0));
-			p.drawText(QRectF(panel.left() + 30, panel.top() + 24, side_w - 60, 30), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Your trophies").toUpper());
+			p.drawText(QRectF(panel.left() + 30, panel.top() + 24, side_w - 60, 30), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Your trophies").toUpper());
 			p.setFont(make_font(56, QFont::Bold));
 			p.drawText(QRectF(panel.left() + 30, panel.top() + 60, side_w - 60, 70), Qt::AlignLeft | Qt::AlignVCenter, QString::number(unlocked));
 			p.setFont(make_font(20));
 			p.setPen(QColor(205, 212, 222));
-			p.drawText(QRectF(panel.left() + 30, panel.top() + 130, side_w - 60, 30), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("of %0 trophies in %1 games").arg(total).arg(m_games.size()));
+			p.drawText(QRectF(panel.left() + 30, panel.top() + 130, side_w - 60, 30), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "of %0 trophies in %1 games").arg(total).arg(m_games.size()));
 
 			for (int i = 0; i < 4; i++)
 			{
@@ -1066,7 +1061,7 @@ namespace bpm
 			if (game.has_groups)
 			{
 				const QFont chip_font = make_font(16, QFont::Bold, 0.5);
-				const QString text = tr_bpm("DLC").toUpper();
+				const QString text = QCoreApplication::translate("bpm", "DLC").toUpper();
 				const qreal cw = text_width(p, chip_font, text) + 24;
 				const QRectF chip(tx + tw - 100 - cw, row.top() + 14, cw, 28);
 				p.setPen(Qt::NoPen);
@@ -1107,7 +1102,7 @@ namespace bpm
 			if (game.last_unlock.isValid())
 			{
 				p.setPen(dim);
-				p.drawText(QRectF(tx, row.top() + 72, tw, 32), Qt::AlignRight | Qt::AlignVCenter, tr_bpm("Last earned %0").arg(format_date(game.last_unlock.date())));
+				p.drawText(QRectF(tx, row.top() + 72, tw, 32), Qt::AlignRight | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Last earned %0").arg(format_date(game.last_unlock.date())));
 			}
 		}
 
@@ -1163,17 +1158,28 @@ namespace bpm
 		}
 	}
 
+	void trophy_list_page::on_language_changed()
+	{
+		// Unnamed trophy sets get a translated name when loading
+		if (auto fresh = load_trophy_game("/dev_hdd0/home/" + Emu.GetUsr() + "/trophy/", m_game->communication_id))
+		{
+			*m_game = std::move(*fresh);
+			load_icons();
+			apply(true);
+		}
+	}
+
 	QString trophy_list_page::sort_name() const
 	{
 		switch (m_sort)
 		{
-		case sort_mode::standard: return tr_bpm("Default");
-		case sort_mode::id: return tr_bpm("ID");
-		case sort_mode::name: return tr_bpm("Name");
-		case sort_mode::grade: return tr_bpm("Type");
-		case sort_mode::earned: return tr_bpm("Status");
-		case sort_mode::time: return tr_bpm("Time Unlocked");
-		case sort_mode::group: return tr_bpm("Trophy Set");
+		case sort_mode::standard: return QCoreApplication::translate("bpm", "Default");
+		case sort_mode::id: return QCoreApplication::translate("bpm", "ID");
+		case sort_mode::name: return QCoreApplication::translate("bpm", "Name");
+		case sort_mode::grade: return QCoreApplication::translate("bpm", "Type");
+		case sort_mode::earned: return QCoreApplication::translate("bpm", "Status");
+		case sort_mode::time: return QCoreApplication::translate("bpm", "Time Unlocked");
+		case sort_mode::group: return QCoreApplication::translate("bpm", "Trophy Set");
 		case sort_mode::count: break;
 		}
 		return {};
@@ -1270,38 +1276,38 @@ namespace bpm
 
 	void trophy_list_page::open_options()
 	{
-		auto options = std::make_unique<list_page>(m_window, tr_bpm("Trophy Options"), m_game->name);
+		auto options = std::make_unique<list_page>(m_window, QT_TRANSLATE_NOOP("bpm", "Trophy Options"), m_game->name);
 		const auto settings = m_window.get_gui_settings();
 
 		options->set_builder([this, settings]()
 		{
 			std::vector<list_item> items;
 
-			items.push_back({ .label = tr_bpm("Sorting"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Sorting"), .is_header = true });
 
 			{
 				list_item item;
-				item.label = tr_bpm("Sort by");
+				item.label = QCoreApplication::translate("bpm", "Sort by");
 				item.value = [this]() { return sort_name(); };
 				item.change = [this](int dir)
 				{
 					const int count = static_cast<int>(sort_mode::count);
 					m_sort = static_cast<sort_mode>(((static_cast<int>(m_sort) + dir) % count + count) % count);
 				};
-				make_dropdown(item, []() { return std::vector<QString>{ tr_bpm("Default"), tr_bpm("ID"), tr_bpm("Name"), tr_bpm("Type"), tr_bpm("Status"), tr_bpm("Time Unlocked"), tr_bpm("Trophy Set") }; },
+				make_dropdown(item, []() { return std::vector<QString>{ QCoreApplication::translate("bpm", "Default"), QCoreApplication::translate("bpm", "ID"), QCoreApplication::translate("bpm", "Name"), QCoreApplication::translate("bpm", "Type"), QCoreApplication::translate("bpm", "Status"), QCoreApplication::translate("bpm", "Time Unlocked"), QCoreApplication::translate("bpm", "Trophy Set") }; },
 					[this]() { return static_cast<int>(m_sort); });
 				items.push_back(std::move(item));
 			}
 
 			{
 				list_item item;
-				item.label = tr_bpm("Descending order");
+				item.label = QCoreApplication::translate("bpm", "Descending order");
 				item.checked = [this]() { return m_descending; };
 				item.change = [this](int) { m_descending = !m_descending; };
 				items.push_back(std::move(item));
 			}
 
-			items.push_back({ .label = tr_bpm("Filters"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Filters"), .is_header = true });
 
 			const auto filter = [&items, settings](const QString& label, bool& value, const gui_save& entry)
 			{
@@ -1316,20 +1322,20 @@ namespace bpm
 				items.push_back(std::move(item));
 			};
 
-			filter(tr_bpm("Show Not Earned Trophies"), m_show_locked, gui::tr_show_locked);
-			filter(tr_bpm("Show Earned Trophies"), m_show_unlocked, gui::tr_show_unlocked);
-			filter(tr_bpm("Show Hidden Trophies"), m_show_hidden, gui::tr_show_hidden);
-			filter(tr_bpm("Show Bronze Trophies"), m_show_grade[3], gui::tr_show_bronze);
-			filter(tr_bpm("Show Silver Trophies"), m_show_grade[2], gui::tr_show_silver);
-			filter(tr_bpm("Show Gold Trophies"), m_show_grade[1], gui::tr_show_gold);
-			filter(tr_bpm("Show Platinum Trophies"), m_show_grade[0], gui::tr_show_platinum);
+			filter(QCoreApplication::translate("bpm", "Show Not Earned Trophies"), m_show_locked, gui::tr_show_locked);
+			filter(QCoreApplication::translate("bpm", "Show Earned Trophies"), m_show_unlocked, gui::tr_show_unlocked);
+			filter(QCoreApplication::translate("bpm", "Show Hidden Trophies"), m_show_hidden, gui::tr_show_hidden);
+			filter(QCoreApplication::translate("bpm", "Show Bronze Trophies"), m_show_grade[3], gui::tr_show_bronze);
+			filter(QCoreApplication::translate("bpm", "Show Silver Trophies"), m_show_grade[2], gui::tr_show_silver);
+			filter(QCoreApplication::translate("bpm", "Show Gold Trophies"), m_show_grade[1], gui::tr_show_gold);
+			filter(QCoreApplication::translate("bpm", "Show Platinum Trophies"), m_show_grade[0], gui::tr_show_platinum);
 
-			items.push_back({ .label = tr_bpm("Display"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Display"), .is_header = true });
 
 			{
 				list_item item;
-				item.label = tr_bpm("Reveal hidden trophies");
-				item.description = tr_bpm("Shows the names and descriptions of hidden trophies that weren't earned yet.");
+				item.label = QCoreApplication::translate("bpm", "Reveal hidden trophies");
+				item.description = QCoreApplication::translate("bpm", "Shows the names and descriptions of hidden trophies that weren't earned yet.");
 				item.checked = [this]() { return m_reveal_hidden; };
 				item.change = [this](int) { m_reveal_hidden = !m_reveal_hidden; };
 				items.push_back(std::move(item));
@@ -1390,7 +1396,7 @@ namespace bpm
 
 	std::vector<hint> trophy_list_page::hints() const
 	{
-		return { { button::square, tr_bpm("Options") }, { button::triangle, tr_bpm("Sort: %0").arg(sort_name()) }, { button::cancel, tr_bpm("Back") } };
+		return { { button::square, QCoreApplication::translate("bpm", "Options") }, { button::triangle, QCoreApplication::translate("bpm", "Sort: %0").arg(sort_name()) }, { button::cancel, QCoreApplication::translate("bpm", "Back") } };
 	}
 
 	void trophy_list_page::update(double dt)
@@ -1409,11 +1415,11 @@ namespace bpm
 		draw_text_shadowed(p, QRectF(metrics::margin, 100, size.width() - 2 * metrics::margin, 60), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, title_font, m_game->name, size.width() - 2 * metrics::margin), colors::text);
 
 		const int percent = m_game->total ? static_cast<int>(100 * m_game->unlocked / m_game->total) : 0;
-		QString summary = tr_bpm("%0 of %1 trophies earned (%2%)").arg(m_game->unlocked).arg(m_game->total).arg(percent);
+		QString summary = QCoreApplication::translate("bpm", "%0 of %1 trophies earned (%2%)").arg(m_game->unlocked).arg(m_game->total).arg(percent);
 
 		if (m_order.size() != m_game->trophies.size())
 		{
-			summary += QStringLiteral("  |  ") + tr_bpm("%0 shown").arg(m_order.size());
+			summary += QStringLiteral("  |  ") + QCoreApplication::translate("bpm", "%0 shown").arg(m_order.size());
 		}
 
 
@@ -1430,7 +1436,7 @@ namespace bpm
 		if (m_game->has_groups && m_selected < count)
 		{
 			const trophy_entry& sel = m_game->trophies[m_order[m_selected]];
-			QString set = sel.group.isEmpty() ? tr_bpm("Base Game") : sel.group;
+			QString set = sel.group.isEmpty() ? QCoreApplication::translate("bpm", "Base Game") : sel.group;
 
 			if (!sel.group_detail.isEmpty())
 			{
@@ -1440,13 +1446,13 @@ namespace bpm
 			const QFont set_font = make_font(19, QFont::DemiBold);
 			p.setFont(set_font);
 			draw_text_shadowed(p, QRectF(metrics::margin, 196, size.width() - 2 * metrics::margin, 30), Qt::AlignLeft | Qt::AlignVCenter,
-				elide_text(p, set_font, tr_bpm("Trophy set: %0").arg(set), size.width() - 2 * metrics::margin), colors::accent.lighter(150));
+				elide_text(p, set_font, QCoreApplication::translate("bpm", "Trophy set: %0").arg(set), size.width() - 2 * metrics::margin), colors::accent.lighter(150));
 		}
 
 		if (!count)
 		{
 			p.setFont(make_font(24));
-			draw_text_shadowed(p, QRectF(metrics::margin, trophy_list_top + 20, list_w, 40), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("No trophies match the filters. Change them in the options."), colors::text_dim);
+			draw_text_shadowed(p, QRectF(metrics::margin, trophy_list_top + 20, list_w, 40), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "No trophies match the filters. Change them in the options."), colors::text_dim);
 			p.restore();
 			return;
 		}
@@ -1506,7 +1512,7 @@ namespace bpm
 
 			if (m_game->has_groups)
 			{
-				const QString set = (trophy.group.isEmpty() ? tr_bpm("Base Game") : trophy.group).toUpper();
+				const QString set = (trophy.group.isEmpty() ? QCoreApplication::translate("bpm", "Base Game") : trophy.group).toUpper();
 				const qreal max_text_w = std::max(260.0, tw * 0.5);
 				const qreal text_w = std::min(max_text_w, text_width(p, chip_font, set));
 				const qreal cw = text_w + 24;
@@ -1533,12 +1539,12 @@ namespace bpm
 
 			p.setFont(name_font);
 			p.setPen(fg);
-			p.drawText(QRectF(tx, row.top() + 8, tw, 38), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, name_font, secret ? tr_bpm("Hidden trophy") : trophy.name, tw));
+			p.drawText(QRectF(tx, row.top() + 8, tw, 38), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, name_font, secret ? QCoreApplication::translate("bpm", "Hidden trophy") : trophy.name, tw));
 
 			const qreal detail_w = row.right() - right_w - tx;
 			p.setFont(detail_font);
 			p.setPen(dim);
-			p.drawText(QRectF(tx, row.top() + 46, detail_w, 36), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, detail_font, secret ? tr_bpm("Keep playing to reveal this trophy.") : trophy.detail, detail_w));
+			p.drawText(QRectF(tx, row.top() + 46, detail_w, 36), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, detail_font, secret ? QCoreApplication::translate("bpm", "Keep playing to reveal this trophy.") : trophy.detail, detail_w));
 
 			// Grade and unlock date
 			draw_cup(p, QPointF(row.right() - 40, row.top() + 30), 30, grade_color(grade_index(trophy.grade)));
@@ -1547,7 +1553,7 @@ namespace bpm
 			p.drawText(QRectF(row.right() - right_w, row.top() + 12, right_w - 70, 36), Qt::AlignRight | Qt::AlignVCenter, grade_name(trophy.grade));
 			p.setPen(dim);
 			p.drawText(QRectF(row.right() - right_w, row.top() + 50, right_w - 24, 34), Qt::AlignRight | Qt::AlignVCenter,
-				trophy.unlocked ? (trophy.time.isValid() ? format_date_time(trophy.time) : tr_bpm("Earned")) : tr_bpm("Not earned"));
+				trophy.unlocked ? (trophy.time.isValid() ? format_date_time(trophy.time) : QCoreApplication::translate("bpm", "Earned")) : QCoreApplication::translate("bpm", "Not earned"));
 		}
 
 		p.restore();

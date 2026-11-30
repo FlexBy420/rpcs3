@@ -23,18 +23,13 @@ LOG_CHANNEL(gui_log, "GUI");
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static QString validate_username(const QString& name)
 	{
 		static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9_-]{3,16}$"));
 
 		if (!re.match(name).hasMatch())
 		{
-			return tr_bpm("Name must be between 3 and 16 characters and only consist of letters, numbers, underscores, and hyphens.");
+			return QCoreApplication::translate("bpm", "Name must be between 3 and 16 characters and only consist of letters, numbers, underscores, and hyphens.");
 		}
 
 		return {};
@@ -67,7 +62,7 @@ namespace bpm
 
 		if (!Emu.IsStopped())
 		{
-			win.ask(tr_bpm("Stop Emulation?"), tr_bpm("In order to change the user you have to stop the emulator first.\n\nStop the emulator now?"), tr_bpm("Stop"), [do_login]()
+			win.ask(QCoreApplication::translate("bpm", "Stop Emulation?"), QCoreApplication::translate("bpm", "In order to change the user you have to stop the emulator first.\n\nStop the emulator now?"), QCoreApplication::translate("bpm", "Stop"), [do_login]()
 			{
 				gui_log.notice("Stopping current emulation in order to change the current user.");
 				Emu.GracefulShutdown(false);
@@ -81,14 +76,14 @@ namespace bpm
 
 	std::unique_ptr<page> make_users_page(window& win)
 	{
-		auto page = std::make_unique<list_page>(win, tr_bpm("User Accounts"), tr_bpm("Users"));
+		auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "User Accounts"), QT_TRANSLATE_NOOP("bpm", "Users"));
 
 		page->set_builder([&win]()
 		{
 			std::vector<list_item> items;
 			const std::map<u32, user_account> users = user_account::GetUserAccounts(rpcs3::utils::get_hdd0_dir() + "home");
 
-			items.push_back({ .label = tr_bpm("Users"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Users"), .is_header = true });
 
 			for (const auto& [key, account] : users)
 			{
@@ -99,27 +94,27 @@ namespace bpm
 				list_item item;
 				item.label = name;
 				item.icon = avatar_selection_dialog::get_user_avatar(user_id, 80).toImage();
-				item.description = tr_bpm("User ID: %0\nFolder: %1").arg(QString::fromStdString(user_id)).arg(QString::fromStdString(account.GetUserDir()));
-				item.value = [active, user_id]() { return active ? tr_bpm("Logged in") : QString::fromStdString(user_id); };
+				item.description = QCoreApplication::translate("bpm", "User ID: %0\nFolder: %1").arg(QString::fromStdString(user_id)).arg(QString::fromStdString(account.GetUserDir()));
+				item.value = [active, user_id]() { return active ? QCoreApplication::translate("bpm", "Logged in") : QString::fromStdString(user_id); };
 				item.activate = [&win, user_id, name, active]()
 				{
 					std::vector<dialog_button> buttons;
-					buttons.push_back({ tr_bpm("Cancel"), nullptr });
+					buttons.push_back({ QCoreApplication::translate("bpm", "Cancel"), nullptr });
 
 					if (!active)
 					{
-						buttons.push_back({ tr_bpm("Log In"), [&win, user_id]() { login(win, user_id); } });
+						buttons.push_back({ QCoreApplication::translate("bpm", "Log In"), [&win, user_id]() { login(win, user_id); } });
 					}
 
-					buttons.push_back({ tr_bpm("Avatar"), [&win, user_id]() { win.push_page(make_avatar_page(win, user_id)); } });
+					buttons.push_back({ QCoreApplication::translate("bpm", "Avatar"), [&win, user_id]() { win.push_page(make_avatar_page(win, user_id)); } });
 
 					if (!active)
 					{
-						buttons.push_back({ tr_bpm("Rename"), [&win, user_id, name]()
+						buttons.push_back({ QCoreApplication::translate("bpm", "Rename"), [&win, user_id, name]()
 						{
 							win.ask_text({
-								.title = tr_bpm("Rename User"),
-								.description = tr_bpm("User ID: %0\nOld username: %1").arg(QString::fromStdString(user_id)).arg(name),
+								.title = QCoreApplication::translate("bpm", "Rename User"),
+								.description = QCoreApplication::translate("bpm", "User ID: %0\nOld username: %1").arg(QString::fromStdString(user_id)).arg(name),
 								.text = name,
 								.max_length = 16,
 								.validate = validate_username,
@@ -139,12 +134,12 @@ namespace bpm
 							});
 						} });
 
-						buttons.push_back({ tr_bpm("Delete"), [&win, user_id, name]()
+						buttons.push_back({ QCoreApplication::translate("bpm", "Delete"), [&win, user_id, name]()
 						{
 							const std::string user_dir = rpcs3::utils::get_hdd0_dir() + "home/" + user_id + "/";
 
-							win.ask(tr_bpm("Delete User"), tr_bpm("Are you sure you want to delete the following user?\n\nUser ID: %0\nUsername: %1\n\nThis will remove all files in:\n%2")
-								.arg(QString::fromStdString(user_id)).arg(name).arg(QString::fromStdString(user_dir)), tr_bpm("Delete"), [user_dir]()
+							win.ask(QCoreApplication::translate("bpm", "Delete User"), QCoreApplication::translate("bpm", "Are you sure you want to delete the following user?\n\nUser ID: %0\nUsername: %1\n\nThis will remove all files in:\n%2")
+								.arg(QString::fromStdString(user_id)).arg(name).arg(QString::fromStdString(user_dir)), QCoreApplication::translate("bpm", "Delete"), [user_dir]()
 							{
 								gui_log.warning("Deleting user: %s", user_dir);
 								fs::remove_all(user_dir);
@@ -152,16 +147,16 @@ namespace bpm
 						}, button_style::danger });
 					}
 
-					win.push_page(std::make_unique<message_dialog>(win, name, active ? tr_bpm("This user is logged in.") : tr_bpm("What do you want to do with this user?"), std::move(buttons), 0));
+					win.push_page(std::make_unique<message_dialog>(win, name, active ? QCoreApplication::translate("bpm", "This user is logged in.") : QCoreApplication::translate("bpm", "What do you want to do with this user?"), std::move(buttons), 0));
 				};
 
 				items.push_back(std::move(item));
 			}
 
-			items.push_back({ .label = tr_bpm("Manage"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Manage"), .is_header = true });
 
 			list_item create;
-			create.label = tr_bpm("Create new user");
+			create.label = QCoreApplication::translate("bpm", "Create new user");
 			create.activate = [&win]()
 			{
 				const std::map<u32, user_account> users = user_account::GetUserAccounts(rpcs3::utils::get_hdd0_dir() + "home");
@@ -175,15 +170,15 @@ namespace bpm
 
 				if (smallest >= 100000000)
 				{
-					win.show_message(tr_bpm("Error"), tr_bpm("Cannot add more users."), true);
+					win.show_message(QCoreApplication::translate("bpm", "Error"), QCoreApplication::translate("bpm", "Cannot add more users."), true);
 					return;
 				}
 
 				const std::string user_id = fmt::format("%08d", smallest);
 
 				win.ask_text({
-					.title = tr_bpm("New User"),
-					.description = tr_bpm("New user ID: %0").arg(QString::fromStdString(user_id)),
+					.title = QCoreApplication::translate("bpm", "New User"),
+					.description = QCoreApplication::translate("bpm", "New user ID: %0").arg(QString::fromStdString(user_id)),
 					.max_length = 16,
 					.validate = validate_username,
 					.accepted = [user_id](const QString& text) { generate_user(user_id, text.toStdString()); },
@@ -301,7 +296,7 @@ namespace bpm
 
 					if (!np::avatar::set_selected_avatar(m_user_id, m_paths[m_selected]))
 					{
-						m_window.show_message(tr_bpm("Error"), tr_bpm("Failed to save the avatar of user %0.").arg(QString::fromStdString(m_user_id)), true);
+						m_window.show_message(QCoreApplication::translate("bpm", "Error"), QCoreApplication::translate("bpm", "Failed to save the avatar of user %0.").arg(QString::fromStdString(m_user_id)), true);
 						break;
 					}
 
@@ -332,7 +327,7 @@ namespace bpm
 
 			std::vector<hint> hints() const override
 			{
-				return { { button::confirm, tr_bpm("Select") }, { button::cancel, tr_bpm("Back") } };
+				return { { button::confirm, QCoreApplication::translate("bpm", "Select") }, { button::cancel, QCoreApplication::translate("bpm", "Back") } };
 			}
 
 			void paint(QPainter& p, const QSizeF& size) override
@@ -342,12 +337,12 @@ namespace bpm
 				p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
 				p.setFont(make_font(46, QFont::Bold));
-				draw_text_shadowed(p, QRectF(metrics::margin, 100, size.width() - 2 * metrics::margin, 60), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Avatar"), colors::text);
+				draw_text_shadowed(p, QRectF(metrics::margin, 100, size.width() - 2 * metrics::margin, 60), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Avatar"), colors::text);
 
 				p.setFont(make_font(22, QFont::DemiBold, 1.0));
 				const QString status = m_paths.size() <= 1
-					? tr_bpm("No PSN avatars are installed for this user. You can install avatar packages (PKG) in the regular RPCS3 window.")
-					: tr_bpm("%0 avatars").arg(m_paths.size() - 1);
+					? QCoreApplication::translate("bpm", "No PSN avatars are installed for this user. You can install avatar packages (PKG) in the regular RPCS3 window.")
+					: QCoreApplication::translate("bpm", "%0 avatars").arg(m_paths.size() - 1);
 				draw_text_shadowed(p, QRectF(metrics::margin, 160, size.width() - 2 * metrics::margin, 36), Qt::AlignLeft | Qt::AlignVCenter, status, QColor(210, 216, 226));
 
 				constexpr qreal tile = 150.0;
@@ -384,7 +379,7 @@ namespace bpm
 					{
 						p.setPen(i == m_selected ? colors::focus_text : colors::text_dim);
 						p.setFont(make_font(18));
-						p.drawText(rect, Qt::AlignCenter | Qt::TextWordWrap, i == 0 ? tr_bpm("Default") : tr_bpm("Loading..."));
+						p.drawText(rect, Qt::AlignCenter | Qt::TextWordWrap, i == 0 ? QCoreApplication::translate("bpm", "Default") : QCoreApplication::translate("bpm", "Loading..."));
 					}
 				}
 

@@ -157,14 +157,22 @@ namespace bpm
 
 	void window::changeEvent(QEvent* event)
 	{
-		if (event->type() == QEvent::LanguageChange)
+		// Qt sends this for every translator that is removed or installed, so only rebuild once
+		if (event->type() == QEvent::LanguageChange && !std::exchange(m_language_change_pending, true))
 		{
-			build_menu();
-
-			for (const auto& p : m_pages)
+			QTimer::singleShot(0, this, [this]()
 			{
-				p->on_refresh();
-			}
+				m_language_change_pending = false;
+
+				build_menu();
+
+				for (const auto& p : m_pages)
+				{
+					p->on_language_changed();
+				}
+
+				update();
+			});
 		}
 
 		QWidget::changeEvent(event);

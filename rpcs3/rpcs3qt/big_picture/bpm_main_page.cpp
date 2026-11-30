@@ -34,8 +34,8 @@ namespace bpm
 	void main_page::open_search(const QString& initial_text)
 	{
 		m_window.ask_text({
-			.title = tr_bpm("Search"),
-			.description = tr_bpm("Search the library by title or serial (e.g. BLES01750)."),
+			.title = QCoreApplication::translate("bpm", "Search"),
+			.description = QCoreApplication::translate("bpm", "Search the library by title or serial (e.g. BLES01750)."),
 			.text = initial_text,
 			.max_length = 64,
 			.accepted = [this](const QString& text)
@@ -140,7 +140,7 @@ namespace bpm
 	{
 		if (m_search_focused)
 		{
-			return { { button::confirm, tr_bpm("Search") }, { button::cancel, tr_bpm("Back") } };
+			return { { button::confirm, QCoreApplication::translate("bpm", "Search") }, { button::cancel, QCoreApplication::translate("bpm", "Back") } };
 		}
 
 		return current().hints();
@@ -171,6 +171,14 @@ namespace bpm
 		for (const auto& tab : m_tabs)
 		{
 			tab->on_library_changed();
+		}
+	}
+
+	void main_page::on_language_changed()
+	{
+		for (const auto& tab : m_tabs)
+		{
+			tab->on_language_changed();
 		}
 	}
 
@@ -306,7 +314,7 @@ namespace bpm
 			p.setOpacity(p.opacity() * focus);
 			p.setFont(font);
 			p.setPen(colors::text);
-			p.drawText(text_rect, Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, font, tr_bpm("Search"), std::max(0.0, text_rect.width())));
+			p.drawText(text_rect, Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, font, QCoreApplication::translate("bpm", "Search"), std::max(0.0, text_rect.width())));
 		}
 		p.restore();
 	}

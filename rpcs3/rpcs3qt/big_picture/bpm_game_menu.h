@@ -16,6 +16,7 @@ namespace bpm
 		game_menu_page(window& win, game_ptr game, bool quick_menu);
 
 		void on_enter() override;
+		void on_language_changed() override;
 		void update(double dt) override;
 		void paint(QPainter& p, const QSizeF& size) override;
 		void on_button(button btn, bool is_repeat) override;
@@ -46,6 +47,7 @@ namespace bpm
 			right_column,
 		};
 
+		void build_entries();
 		void build_left();
 		void build_right();
 		void move(int delta);

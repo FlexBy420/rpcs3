@@ -12,11 +12,6 @@
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static const QColor page_back{ 0x11, 0x15, 0x25 };
 	static const QColor sidebar_back{ 0x19, 0x1F, 0x36 };
 	static const QColor row_back{ 0x1C, 0x23, 0x40 };
@@ -29,7 +24,7 @@ namespace bpm
 	static constexpr qreal header_height = 70.0;
 	static constexpr qreal content_top = 190.0;
 
-	list_page::list_page(window& win, QString title, QString subtitle, game_ptr game)
+	list_page::list_page(window& win, tr_text title, tr_text subtitle, game_ptr game)
 		: page(win)
 		, m_title(std::move(title))
 		, m_subtitle(std::move(subtitle))
@@ -127,7 +122,7 @@ namespace bpm
 		}
 	}
 
-	void list_page::add_button(button btn, QString text, std::function<void()> action)
+	void list_page::add_button(button btn, tr_text text, std::function<void()> action)
 	{
 		m_buttons.push_back({ btn, std::move(text), std::move(action) });
 	}
@@ -337,13 +332,13 @@ namespace bpm
 
 		for (const extra_button& extra : m_buttons)
 		{
-			result.push_back({ extra.btn, extra.text });
+			result.push_back({ extra.btn, extra.text.str() });
 		}
 
 		if (!m_sections.empty() && m_sidebar_focus)
 		{
-			result.push_back({ button::confirm, tr_bpm("Select") });
-			result.push_back({ button::cancel, tr_bpm("Back") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Select") });
+			result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Back") });
 			return result;
 		}
 
@@ -353,24 +348,24 @@ namespace bpm
 
 			if (m_desc_max_scroll > 0.0)
 			{
-				result.push_back({ button::r2, tr_bpm("Scroll") });
+				result.push_back({ button::r2, QCoreApplication::translate("bpm", "Scroll") });
 			}
 
 			if (is_enabled(item))
 			{
 				if (item.change && !item.checked)
 				{
-					result.push_back({ button::left, tr_bpm("Change") });
+					result.push_back({ button::left, QCoreApplication::translate("bpm", "Change") });
 				}
 
 				if (item.activate || item.checked || item.choices)
 				{
-					result.push_back({ button::confirm, item.checked ? tr_bpm("Toggle") : tr_bpm("Select") });
+					result.push_back({ button::confirm, item.checked ? QCoreApplication::translate("bpm", "Toggle") : QCoreApplication::translate("bpm", "Select") });
 				}
 			}
 		}
 
-		result.push_back({ button::cancel, tr_bpm("Back") });
+		result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Back") });
 		return result;
 	}
 
@@ -439,12 +434,12 @@ namespace bpm
 		const qreal content_right = size.width() - metrics::margin - m_right_reserve;
 
 		// Title
-		const QString title = !m_sections.empty() && m_section < m_sections.size() ? m_sections[m_section].name : m_title;
+		const QString title = !m_sections.empty() && m_section < m_sections.size() ? m_sections[m_section].name.str() : m_title.str();
 		p.setPen(colors::text);
 		p.setFont(make_font(40, QFont::Bold));
 		p.drawText(QRectF(content_left, 96, content_right - content_left, 56), Qt::AlignLeft | Qt::AlignVCenter, title);
 
-		const QString subtitle = !m_sections.empty() ? m_title + (m_subtitle.isEmpty() ? QString() : QStringLiteral("  |  ") + m_subtitle) : m_subtitle;
+		const QString subtitle = !m_sections.empty() ? m_title.str() + (m_subtitle.empty() ? QString() : QStringLiteral("  |  ") + m_subtitle.str()) : m_subtitle.str();
 		if (!subtitle.isEmpty())
 		{
 			p.setPen(colors::text_dim);
@@ -551,7 +546,7 @@ namespace bpm
 
 			p.setFont(font);
 			p.setPen(i == m_section ? colors::text : QColor(200, 205, 225));
-			p.drawText(QRectF(text_x, rect.top(), width - text_x - 20, rect.height()), Qt::AlignLeft | Qt::AlignVCenter, section.name);
+			p.drawText(QRectF(text_x, rect.top(), width - text_x - 20, rect.height()), Qt::AlignLeft | Qt::AlignVCenter, section.name.str());
 		}
 
 		p.restore();
@@ -563,7 +558,7 @@ namespace bpm
 		{
 			p.setFont(make_font(24));
 			p.setPen(colors::text_dim);
-			p.drawText(area.adjusted(0, 10, 0, 0), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_empty_text);
+			p.drawText(area.adjusted(0, 10, 0, 0), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_empty_text.str());
 			return;
 		}
 

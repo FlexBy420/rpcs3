@@ -17,11 +17,6 @@
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static constexpr qreal cover_shelf_h = 300.0;
 	static constexpr qreal save_card_w = 420.0;
 	static constexpr qreal save_card_h = 236.0;
@@ -37,11 +32,11 @@ namespace bpm
 	{
 		const qint64 secs = time.secsTo(QDateTime::currentDateTime());
 
-		if (secs < 60) return tr_bpm("Saved just now");
-		if (secs < 3600) return tr_bpm("Saved %0 min ago").arg(secs / 60);
-		if (secs < 86400) return tr_bpm("Saved %0 h ago").arg(secs / 3600);
-		if (secs < 86400 * 14) return tr_bpm("Saved %0 days ago").arg(secs / 86400);
-		return tr_bpm("Saved %0").arg(format_date(time.date()));
+		if (secs < 60) return QCoreApplication::translate("bpm", "Saved just now");
+		if (secs < 3600) return QCoreApplication::translate("bpm", "Saved %0 min ago").arg(secs / 60);
+		if (secs < 86400) return QCoreApplication::translate("bpm", "Saved %0 h ago").arg(secs / 3600);
+		if (secs < 86400 * 14) return QCoreApplication::translate("bpm", "Saved %0 days ago").arg(secs / 86400);
+		return QCoreApplication::translate("bpm", "Saved %0").arg(format_date(time.date()));
 	}
 
 	home_page::home_page(window& win)
@@ -332,9 +327,9 @@ namespace bpm
 
 		if (focused_game())
 		{
-			result.push_back({ button::triangle, tr_bpm("Options") });
-			result.push_back({ button::square, tr_bpm("Play") });
-			result.push_back({ button::confirm, m_row == shelf_saves ? tr_bpm("Resume") : tr_bpm("Details") });
+			result.push_back({ button::triangle, QCoreApplication::translate("bpm", "Options") });
+			result.push_back({ button::square, QCoreApplication::translate("bpm", "Play") });
+			result.push_back({ button::confirm, m_row == shelf_saves ? QCoreApplication::translate("bpm", "Resume") : QCoreApplication::translate("bpm", "Details") });
 		}
 
 		return result;
@@ -398,7 +393,7 @@ namespace bpm
 		const shelf& saves = m_shelves[shelf_saves];
 
 		// Recently played
-		paint_header(p, recent_header_y, m_recent_is_fallback ? tr_bpm("Games") : tr_bpm("Recently played"));
+		paint_header(p, recent_header_y, m_recent_is_fallback ? QCoreApplication::translate("bpm", "Games") : QCoreApplication::translate("bpm", "Recently played"));
 		paint_shelf(p, shelf_recent, recent_top, width);
 
 		// Info of the selected game
@@ -420,13 +415,13 @@ namespace bpm
 		}
 
 		// Savestates
-		paint_header(p, saves_header_y, saves.games.empty() ? tr_bpm("Savestates") : tr_bpm("Savestates") + QStringLiteral("  |  ") + QString::number(saves.games.size()));
+		paint_header(p, saves_header_y, saves.games.empty() ? QCoreApplication::translate("bpm", "Savestates") : QCoreApplication::translate("bpm", "Savestates") + QStringLiteral("  |  ") + QString::number(saves.games.size()));
 
 		if (saves.games.empty())
 		{
 			p.setFont(make_font(22));
 			draw_text_shadowed(p, QRectF(metrics::margin, saves_top, width, 40), Qt::AlignLeft | Qt::AlignVCenter,
-				tr_bpm("No savestates yet. Use \"Save State\" in the home menu while playing to continue later from here."), colors::text_dim);
+				QCoreApplication::translate("bpm", "No savestates yet. Use \"Save State\" in the home menu while playing to continue later from here."), colors::text_dim);
 		}
 		else
 		{
@@ -550,12 +545,12 @@ namespace bpm
 		p.setFont(make_font(34, QFont::DemiBold));
 
 		const QRectF rect(0, size.height() / 2 - 80, size.width(), 60);
-		draw_text_shadowed(p, rect, Qt::AlignCenter, loading ? tr_bpm("Loading games...") : tr_bpm("No games found"), colors::text);
+		draw_text_shadowed(p, rect, Qt::AlignCenter, loading ? QCoreApplication::translate("bpm", "Loading games...") : QCoreApplication::translate("bpm", "No games found"), colors::text);
 
 		if (!loading)
 		{
 			p.setFont(make_font(22));
-			draw_text_shadowed(p, rect.translated(0, 60), Qt::AlignCenter, tr_bpm("Add games to the game list in the regular RPCS3 window to see them here."), colors::text_dim);
+			draw_text_shadowed(p, rect.translated(0, 60), Qt::AlignCenter, QCoreApplication::translate("bpm", "Add games to the game list in the regular RPCS3 window to see them here."), colors::text_dim);
 		}
 
 		p.restore();
@@ -662,8 +657,8 @@ namespace bpm
 	void search_page::edit_search()
 	{
 		m_window.ask_text({
-			.title = tr_bpm("Search"),
-			.description = tr_bpm("Search the library by title or serial (e.g. BLES00065)."),
+			.title = QCoreApplication::translate("bpm", "Search"),
+			.description = QCoreApplication::translate("bpm", "Search the library by title or serial (e.g. BLES00065)."),
 			.text = m_query,
 			.max_length = 64,
 			.accepted = [this](const QString& text)
@@ -741,16 +736,16 @@ namespace bpm
 
 	std::vector<hint> search_page::hints() const
 	{
-		std::vector<hint> result{ { button::select, tr_bpm("Edit Search") } };
+		std::vector<hint> result{ { button::select, QCoreApplication::translate("bpm", "Edit Search") } };
 
 		if (focused_game())
 		{
-			result.push_back({ button::triangle, tr_bpm("Options") });
-			result.push_back({ button::square, tr_bpm("Play") });
-			result.push_back({ button::confirm, tr_bpm("Details") });
+			result.push_back({ button::triangle, QCoreApplication::translate("bpm", "Options") });
+			result.push_back({ button::square, QCoreApplication::translate("bpm", "Play") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Details") });
 		}
 
-		result.push_back({ button::cancel, tr_bpm("Back") });
+		result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Back") });
 		return result;
 	}
 
@@ -772,12 +767,12 @@ namespace bpm
 		const QFont title_font = make_font(40, QFont::Bold);
 		p.setFont(title_font);
 		draw_text_shadowed(p, QRectF(metrics::margin, title_y, width, 56), Qt::AlignLeft | Qt::AlignVCenter,
-			elide_text(p, title_font, tr_bpm("Search: \"%0\"").arg(m_query), width), colors::text);
+			elide_text(p, title_font, QCoreApplication::translate("bpm", "Search: \"%0\"").arg(m_query), width), colors::text);
 
 		const usz count = m_grid.games().size();
 		p.setFont(make_font(22, QFont::DemiBold));
 		draw_text_shadowed(p, QRectF(metrics::margin, title_y + 56, width, 34), Qt::AlignLeft | Qt::AlignVCenter,
-			count == 1 ? tr_bpm("1 game found") : tr_bpm("%0 games found").arg(count), colors::text_dim);
+			count == 1 ? QCoreApplication::translate("bpm", "1 game found") : QCoreApplication::translate("bpm", "%0 games found").arg(count), colors::text_dim);
 
 		const qreal view_top = title_y + 110;
 		const qreal view_bottom = size.height() - metrics::bottom_bar_height - 10.0;
@@ -786,7 +781,7 @@ namespace bpm
 		if (count == 0)
 		{
 			p.setFont(make_font(28));
-			draw_text_shadowed(p, QRectF(0, view_top + 120, size.width(), 60), Qt::AlignCenter, tr_bpm("No games match your search"), colors::text_dim);
+			draw_text_shadowed(p, QRectF(0, view_top + 120, size.width(), 60), Qt::AlignCenter, QCoreApplication::translate("bpm", "No games match your search"), colors::text_dim);
 			p.restore();
 			return;
 		}

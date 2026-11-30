@@ -25,11 +25,6 @@ LOG_CHANNEL(gui_log, "GUI");
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	details_page::details_page(window& win, game_ptr game)
 		: page(win)
 		, m_game(std::move(game))
@@ -187,12 +182,12 @@ namespace bpm
 		const savestate_entry& entry = (*m_savestates)[index];
 		const QString when = format_date_time(entry.time);
 
-		m_window.ask(tr_bpm("Delete Savestate"), tr_bpm("Delete the savestate from %0? This can't be undone.").arg(when), tr_bpm("Delete"), [this, alive = m_alive, path = entry.path]()
+		m_window.ask(QCoreApplication::translate("bpm", "Delete Savestate"), QCoreApplication::translate("bpm", "Delete the savestate from %0? This can't be undone.").arg(when), QCoreApplication::translate("bpm", "Delete"), [this, alive = m_alive, path = entry.path]()
 		{
 			if (!fs::remove_file(path))
 			{
 				gui_log.error("Big Picture Mode: failed to delete the savestate '%s' (%s)", path, fs::g_tls_error);
-				m_window.show_message(tr_bpm("Delete Savestate"), tr_bpm("The savestate could not be deleted."), true);
+				m_window.show_message(QCoreApplication::translate("bpm", "Delete Savestate"), QCoreApplication::translate("bpm", "The savestate could not be deleted."), true);
 				return;
 			}
 
@@ -269,17 +264,17 @@ namespace bpm
 	void details_page::build_actions()
 	{
 		m_actions.clear();
-		m_actions.push_back({ tr_bpm("Play"), [this]() { m_window.launch_game(m_game, m_art_rect); }, button_style::primary });
+		m_actions.push_back({ QCoreApplication::translate("bpm", "Play"), [this]() { m_window.launch_game(m_game, m_art_rect); }, button_style::primary });
 
 		if (!m_game->savestate.empty())
 		{
-			m_actions.push_back({ tr_bpm("Resume"), [this]() { m_window.launch_game(m_game, m_art_rect, cfg_mode::custom, m_game->savestate); } });
+			m_actions.push_back({ QCoreApplication::translate("bpm", "Resume"), [this]() { m_window.launch_game(m_game, m_art_rect, cfg_mode::custom, m_game->savestate); } });
 		}
 
 		// Works like the context menu of the regular game list
-		m_actions.push_back({ tr_bpm("Settings"), [this]() { m_window.push_page(make_game_options_page(m_window, m_game)); } });
-		m_actions.push_back({ tr_bpm("Patches"), [this]() { m_window.push_page(make_patches_page(m_window, m_game)); } });
-		m_actions.push_back({ tr_bpm("Collections"), [this]() { m_window.push_page(make_collections_page(m_window, m_game)); } });
+		m_actions.push_back({ QCoreApplication::translate("bpm", "Settings"), [this]() { m_window.push_page(make_game_options_page(m_window, m_game)); } });
+		m_actions.push_back({ QCoreApplication::translate("bpm", "Patches"), [this]() { m_window.push_page(make_patches_page(m_window, m_game)); } });
+		m_actions.push_back({ QCoreApplication::translate("bpm", "Collections"), [this]() { m_window.push_page(make_collections_page(m_window, m_game)); } });
 
 		m_selected = std::min(m_selected, m_actions.size() - 1);
 		m_focus.assign(m_actions.size(), 0.0);
@@ -396,7 +391,7 @@ namespace bpm
 
 					if (!entry.compatible)
 					{
-						m_window.show_message(tr_bpm("Savestate"), tr_bpm("This savestate was created by an incompatible version of RPCS3 and can't be loaded."), true);
+						m_window.show_message(QCoreApplication::translate("bpm", "Savestate"), QCoreApplication::translate("bpm", "This savestate was created by an incompatible version of RPCS3 and can't be loaded."), true);
 						break;
 					}
 
@@ -491,31 +486,31 @@ namespace bpm
 
 		if (!m_window.library().back_cover(m_game).isNull())
 		{
-			result.push_back({ button::select, m_show_back ? tr_bpm("Front cover") : tr_bpm("Back cover") });
+			result.push_back({ button::select, m_show_back ? QCoreApplication::translate("bpm", "Front cover") : QCoreApplication::translate("bpm", "Back cover") });
 		}
 
 		switch (has_row(m_row) ? m_row : static_cast<usz>(row_actions))
 		{
 		case row_savestates:
-			result.push_back({ button::triangle, tr_bpm("Delete") });
-			result.push_back({ button::square, tr_bpm("Play") });
-			result.push_back({ button::confirm, tr_bpm("Load") });
+			result.push_back({ button::triangle, QCoreApplication::translate("bpm", "Delete") });
+			result.push_back({ button::square, QCoreApplication::translate("bpm", "Play") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Load") });
 			break;
 		case row_trophies:
-			result.push_back({ button::square, tr_bpm("Play") });
-			result.push_back({ button::confirm, tr_bpm("Trophies") });
+			result.push_back({ button::square, QCoreApplication::translate("bpm", "Play") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Trophies") });
 			break;
 		case row_screenshots:
-			result.push_back({ button::square, tr_bpm("Play") });
-			result.push_back({ button::confirm, tr_bpm("View") });
+			result.push_back({ button::square, QCoreApplication::translate("bpm", "Play") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "View") });
 			break;
 		default:
-			result.push_back({ button::square, tr_bpm("Play") });
-			result.push_back({ button::confirm, tr_bpm("Select") });
+			result.push_back({ button::square, QCoreApplication::translate("bpm", "Play") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Select") });
 			break;
 		}
 
-		result.push_back({ button::cancel, tr_bpm("Back") });
+		result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Back") });
 		return result;
 	}
 
@@ -593,11 +588,11 @@ namespace bpm
 		{
 			QStringList chips;
 			chips << m_game->serial;
-			if (const std::string version = m_game->info->GetGameVersion(); !version.empty() && version != "N/A") chips << tr_bpm("Version %0").arg(QString::fromStdString(version));
+			if (const std::string version = m_game->info->GetGameVersion(); !version.empty() && version != "N/A") chips << QCoreApplication::translate("bpm", "Version %0").arg(QString::fromStdString(version));
 			if (!m_game->info->localized_category.isEmpty()) chips << m_game->info->localized_category;
 			if (m_game->info->is_iso_file) chips << QStringLiteral("ISO");
-			if (fs::is_file(rpcs3::utils::get_custom_config_path(m_game->info->serial))) chips << tr_bpm("Custom configuration");
-			if (m_game->info->has_custom_pad_config) chips << tr_bpm("Custom gamepad configuration");
+			if (fs::is_file(rpcs3::utils::get_custom_config_path(m_game->info->serial))) chips << QCoreApplication::translate("bpm", "Custom configuration");
+			if (m_game->info->has_custom_pad_config) chips << QCoreApplication::translate("bpm", "Custom gamepad configuration");
 
 			for (const QString& collection : lib.collections())
 			{
@@ -637,7 +632,7 @@ namespace bpm
 			// Same as the version column of the regular game list
 			if (const QString latest = game_library::update_version(m_game); !latest.isEmpty())
 			{
-				chip(tr_bpm("Update available: %0").arg(latest), colors::peach);
+				chip(QCoreApplication::translate("bpm", "Update available: %0").arg(latest), colors::peach);
 			}
 
 			for (const QString& text : chips)
@@ -696,7 +691,7 @@ namespace bpm
 		if (!m_game->savestate.empty() && m_savestates->empty())
 		{
 			draw_text_shadowed(p, QRectF(x, y - 40, w, 30), Qt::AlignLeft | Qt::AlignVCenter,
-				tr_bpm("Last savestate: %0").arg(format_date_time(m_game->savestate_time)), QColor(205, 212, 222));
+				QCoreApplication::translate("bpm", "Last savestate: %0").arg(format_date_time(m_game->savestate_time)), QColor(205, 212, 222));
 		}
 
 		m_row_bottom[row_actions] = y - 40;
@@ -753,12 +748,12 @@ namespace bpm
 		draw_button_plate(p, panel, 0.0, button_style::normal, 12.0);
 
 		p.setFont(make_font(20, QFont::Bold, 2.0));
-		draw_text_shadowed(p, QRectF(panel.left() + 20, panel.top() + 12, w - 40, 30), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Trophies").toUpper(), colors::text);
+		draw_text_shadowed(p, QRectF(panel.left() + 20, panel.top() + 12, w - 40, 30), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Trophies").toUpper(), colors::text);
 
 		const QFont count_font = make_font(20, QFont::DemiBold);
 		p.setFont(count_font);
 		draw_text_shadowed(p, QRectF(panel.left() + 20, panel.top() + 12, w - 40, 30), Qt::AlignRight | Qt::AlignVCenter,
-			tr_bpm("%0 of %1  |  %2%").arg(game.unlocked).arg(game.total).arg(percent), QColor(215, 222, 232));
+			QCoreApplication::translate("bpm", "%0 of %1  |  %2%").arg(game.unlocked).arg(game.total).arg(percent), QColor(215, 222, 232));
 
 		const QRectF bar(panel.left() + 20, panel.top() + 50, w - 40, 8);
 		p.setPen(Qt::NoPen);
@@ -772,7 +767,7 @@ namespace bpm
 		if (info.recent.empty())
 		{
 			p.setFont(make_font(20));
-			draw_text_shadowed(p, QRectF(panel.left() + 20, icons_y, w - 40, icon_size), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("No trophies earned yet."), colors::text_dim);
+			draw_text_shadowed(p, QRectF(panel.left() + 20, icons_y, w - 40, icon_size), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "No trophies earned yet."), colors::text_dim);
 		}
 		else
 		{
@@ -801,7 +796,7 @@ namespace bpm
 				const QFont name_font = make_font(19, QFont::DemiBold);
 				const qreal name_w = panel.right() - 20 - ix - 8;
 				p.setFont(make_font(16, QFont::Bold, 1.0));
-				draw_text_shadowed(p, QRectF(ix + 8, icons_y + 6, name_w, 26), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Latest").toUpper(), colors::text_dim);
+				draw_text_shadowed(p, QRectF(ix + 8, icons_y + 6, name_w, 26), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Latest").toUpper(), colors::text_dim);
 				p.setFont(name_font);
 				draw_text_shadowed(p, QRectF(ix + 8, icons_y + 32, name_w, 32), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, name_font, newest, name_w), colors::text);
 			}
@@ -829,7 +824,7 @@ namespace bpm
 		m_row_top[row_screenshots] = y;
 
 		p.setFont(make_font(20, QFont::Bold, 2.0));
-		draw_text_shadowed(p, QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, (tr_bpm("Screenshots") + QStringLiteral("  |  ") + QString::number(m_screenshots->size())).toUpper(), colors::text);
+		draw_text_shadowed(p, QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, (QCoreApplication::translate("bpm", "Screenshots") + QStringLiteral("  |  ") + QString::number(m_screenshots->size())).toUpper(), colors::text);
 		y += 44;
 
 		const qreal shot_h = 150.0;
@@ -893,7 +888,7 @@ namespace bpm
 		m_row_top[row_savestates] = y;
 
 		p.setFont(make_font(20, QFont::Bold, 2.0));
-		draw_text_shadowed(p, QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, (tr_bpm("Savestates") + QStringLiteral("  |  ") + QString::number(m_savestates->size())).toUpper(), colors::text);
+		draw_text_shadowed(p, QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, (QCoreApplication::translate("bpm", "Savestates") + QStringLiteral("  |  ") + QString::number(m_savestates->size())).toUpper(), colors::text);
 		y += 44;
 
 		constexpr qreal card_h = 150.0;
@@ -972,7 +967,7 @@ namespace bpm
 
 			if (!entry.compatible || i == 0)
 			{
-				const QString text = (entry.compatible ? tr_bpm("Newest") : tr_bpm("Incompatible")).toUpper();
+				const QString text = (entry.compatible ? QCoreApplication::translate("bpm", "Newest") : QCoreApplication::translate("bpm", "Incompatible")).toUpper();
 				const qreal tw = text_width(p, chip_font, text) + 18;
 				const QRectF chip(rect.left() + 10, rect.top() + 10, tw, 24);
 				p.setPen(Qt::NoPen);

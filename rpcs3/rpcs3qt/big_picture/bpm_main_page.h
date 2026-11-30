@@ -36,6 +36,7 @@ namespace bpm
 		qreal backdrop_dim() const override;
 		game_ptr focused_game() const override;
 		void on_library_changed() override;
+		void on_language_changed() override;
 		bool on_key(QKeyEvent* event) override;
 
 		void open_search(const QString& initial_text = {});

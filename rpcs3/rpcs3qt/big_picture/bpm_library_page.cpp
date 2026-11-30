@@ -17,11 +17,6 @@
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static const QString collection_prefix = QStringLiteral("collection:");
 
 	static constexpr qreal header_y = main_page::content_top + 4.0;
@@ -127,11 +122,11 @@ namespace bpm
 
 	QString library_page::filter_name(const QString& id) const
 	{
-		if (id == "recent") return tr_bpm("Recently Played");
-		if (id == "savestates") return tr_bpm("With Savestates");
-		if (id == "hidden") return tr_bpm("Hidden Games");
+		if (id == "recent") return QCoreApplication::translate("bpm", "Recently Played");
+		if (id == "savestates") return QCoreApplication::translate("bpm", "With Savestates");
+		if (id == "hidden") return QCoreApplication::translate("bpm", "Hidden Games");
 		if (id.startsWith(collection_prefix)) return id.mid(collection_prefix.size());
-		return tr_bpm("All Games");
+		return QCoreApplication::translate("bpm", "All Games");
 	}
 
 	std::vector<library_page::filter> library_page::filters() const
@@ -260,9 +255,9 @@ namespace bpm
 	{
 		switch (m_sort)
 		{
-		case sort_mode::name: return tr_bpm("Name");
-		case sort_mode::last_played: return tr_bpm("Last played");
-		case sort_mode::playtime: return tr_bpm("Play time");
+		case sort_mode::name: return QCoreApplication::translate("bpm", "Name");
+		case sort_mode::last_played: return QCoreApplication::translate("bpm", "Last played");
+		case sort_mode::playtime: return QCoreApplication::translate("bpm", "Play time");
 		case sort_mode::count: break;
 		}
 		return {};
@@ -272,9 +267,9 @@ namespace bpm
 	{
 		switch (m_layout)
 		{
-		case library_layout::grid: return tr_bpm("Grid");
-		case library_layout::xmb: return tr_bpm("XMB");
-		case library_layout::list: return tr_bpm("List");
+		case library_layout::grid: return QCoreApplication::translate("bpm", "Grid");
+		case library_layout::xmb: return QCoreApplication::translate("bpm", "XMB");
+		case library_layout::list: return QCoreApplication::translate("bpm", "List");
 		case library_layout::count: break;
 		}
 		return {};
@@ -297,14 +292,14 @@ namespace bpm
 
 	void library_page::open_filters()
 	{
-		auto page = std::make_unique<list_page>(m_window, tr_bpm("Filters"), tr_bpm("Library"));
+		auto page = std::make_unique<list_page>(m_window, QT_TRANSLATE_NOOP("bpm", "Filters"), QT_TRANSLATE_NOOP("bpm", "Library"));
 		auto item_collections = std::make_shared<std::vector<QString>>();
 
 		page->set_builder([this, item_collections]()
 		{
 			std::vector<list_item> items;
 			item_collections->clear();
-			items.push_back({ .label = tr_bpm("Categories"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Categories"), .is_header = true });
 
 			const std::vector<game_ptr> view = filtered(m_filter, false);
 
@@ -321,7 +316,7 @@ namespace bpm
 				items.push_back(std::move(item));
 			}
 
-			items.push_back({ .label = tr_bpm("Show"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Show"), .is_header = true });
 
 			bool collections_header = false;
 
@@ -329,7 +324,7 @@ namespace bpm
 			{
 				if (f.is_collection && !std::exchange(collections_header, true))
 				{
-					items.push_back({ .label = tr_bpm("Collections"), .is_header = true });
+					items.push_back({ .label = QCoreApplication::translate("bpm", "Collections"), .is_header = true });
 				}
 
 				list_item item;
@@ -344,7 +339,7 @@ namespace bpm
 
 				if (f.is_collection)
 				{
-					item.description = tr_bpm("Press Triangle to rename or delete this collection.\n\nGames are added to collections in their options.");
+					item.description = QCoreApplication::translate("bpm", "Press Triangle to rename or delete this collection.\n\nGames are added to collections in their options.");
 				}
 
 				item_collections->resize(items.size());
@@ -354,22 +349,22 @@ namespace bpm
 
 			if (!collections_header)
 			{
-				items.push_back({ .label = tr_bpm("Collections"), .is_header = true });
+				items.push_back({ .label = QCoreApplication::translate("bpm", "Collections"), .is_header = true });
 			}
 
 			list_item create;
-			create.label = tr_bpm("New collection...");
-			create.description = tr_bpm("Collections group your games, like in Steam. Add games to a collection in the options of a game.");
+			create.label = QCoreApplication::translate("bpm", "New collection...");
+			create.description = QCoreApplication::translate("bpm", "Collections group your games, like in Steam. Add games to a collection in the options of a game.");
 			create.activate = [this]()
 			{
 				m_window.ask_text({
-					.title = tr_bpm("New Collection"),
-					.description = tr_bpm("Enter the name of the new collection."),
+					.title = QCoreApplication::translate("bpm", "New Collection"),
+					.description = QCoreApplication::translate("bpm", "Enter the name of the new collection."),
 					.max_length = 64,
 					.validate = [this](const QString& text) -> QString
 					{
-						if (text.trimmed().isEmpty()) return tr_bpm("The name can't be empty.");
-						if (m_window.library().collections().contains(text.trimmed())) return tr_bpm("A collection with this name already exists.");
+						if (text.trimmed().isEmpty()) return QCoreApplication::translate("bpm", "The name can't be empty.");
+						if (m_window.library().collections().contains(text.trimmed())) return QCoreApplication::translate("bpm", "A collection with this name already exists.");
 						return {};
 					},
 					.accepted = [this](const QString& text) { m_window.library().create_collection(text); },
@@ -381,7 +376,7 @@ namespace bpm
 		});
 
 		list_page* raw = page.get();
-		page->add_button(button::triangle, tr_bpm("Manage"), [this, raw, item_collections]()
+		page->add_button(button::triangle, QT_TRANSLATE_NOOP("bpm", "Manage"), [this, raw, item_collections]()
 		{
 			const usz index = raw->selected();
 			const QString collection = index < item_collections->size() ? item_collections->at(index) : QString();
@@ -393,17 +388,17 @@ namespace bpm
 			}
 
 			std::vector<dialog_button> buttons;
-			buttons.push_back({ tr_bpm("Cancel"), nullptr });
-			buttons.push_back({ tr_bpm("Rename"), [this, collection]()
+			buttons.push_back({ QCoreApplication::translate("bpm", "Cancel"), nullptr });
+			buttons.push_back({ QCoreApplication::translate("bpm", "Rename"), [this, collection]()
 			{
 				m_window.ask_text({
-					.title = tr_bpm("Rename Collection"),
+					.title = QCoreApplication::translate("bpm", "Rename Collection"),
 					.text = collection,
 					.max_length = 64,
 					.validate = [this, collection](const QString& text) -> QString
 					{
-						if (text.trimmed().isEmpty()) return tr_bpm("The name can't be empty.");
-						if (text.trimmed() != collection && m_window.library().collections().contains(text.trimmed())) return tr_bpm("A collection with this name already exists.");
+						if (text.trimmed().isEmpty()) return QCoreApplication::translate("bpm", "The name can't be empty.");
+						if (text.trimmed() != collection && m_window.library().collections().contains(text.trimmed())) return QCoreApplication::translate("bpm", "A collection with this name already exists.");
 						return {};
 					},
 					.accepted = [this, collection](const QString& text)
@@ -414,15 +409,15 @@ namespace bpm
 					},
 				});
 			} });
-			buttons.push_back({ tr_bpm("Delete"), [this, collection]()
+			buttons.push_back({ QCoreApplication::translate("bpm", "Delete"), [this, collection]()
 			{
-				m_window.ask(tr_bpm("Delete Collection"), tr_bpm("Delete the collection \"%0\"?\nThe games themselves are not removed.").arg(collection), tr_bpm("Delete"), [this, collection]()
+				m_window.ask(QCoreApplication::translate("bpm", "Delete Collection"), QCoreApplication::translate("bpm", "Delete the collection \"%0\"?\nThe games themselves are not removed.").arg(collection), QCoreApplication::translate("bpm", "Delete"), [this, collection]()
 				{
 					m_window.library().remove_collection(collection);
 				}, true);
 			}, button_style::danger });
 
-			m_window.push_page(std::make_unique<message_dialog>(m_window, collection, tr_bpm("What do you want to do with this collection?"), std::move(buttons), 0));
+			m_window.push_page(std::make_unique<message_dialog>(m_window, collection, QCoreApplication::translate("bpm", "What do you want to do with this collection?"), std::move(buttons), 0));
 		});
 
 		m_window.push_page(std::move(page));
@@ -514,15 +509,15 @@ namespace bpm
 	std::vector<hint> library_page::hints() const
 	{
 		std::vector<hint> result;
-		result.push_back({ button::square, tr_bpm("Filter") });
-		result.push_back({ button::triangle, tr_bpm("Sort") });
-		result.push_back({ button::select, tr_bpm("Layout") });
+		result.push_back({ button::square, QCoreApplication::translate("bpm", "Filter") });
+		result.push_back({ button::triangle, QCoreApplication::translate("bpm", "Sort") });
+		result.push_back({ button::select, QCoreApplication::translate("bpm", "Layout") });
 
 		if (focused_game())
 		{
-			result.push_back({ button::l3, tr_bpm("Options") });
-			result.push_back({ button::r3, tr_bpm("Play") });
-			result.push_back({ button::confirm, tr_bpm("Details") });
+			result.push_back({ button::l3, QCoreApplication::translate("bpm", "Options") });
+			result.push_back({ button::r3, QCoreApplication::translate("bpm", "Play") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Details") });
 		}
 
 		return result;
@@ -548,7 +543,7 @@ namespace bpm
 		{
 			p.setFont(make_font(28));
 			draw_text_shadowed(p, QRectF(0, view_top + 120, size.width(), 60), Qt::AlignCenter,
-				m_window.library().is_loading() ? tr_bpm("Loading games...") : tr_bpm("No games in \"%0\"").arg(filter_name(m_filter)), colors::text_dim);
+				m_window.library().is_loading() ? QCoreApplication::translate("bpm", "Loading games...") : QCoreApplication::translate("bpm", "No games in \"%0\"").arg(filter_name(m_filter)), colors::text_dim);
 			p.restore();
 			return;
 		}
@@ -587,8 +582,8 @@ namespace bpm
 		x += glyph_w + 12;
 
 		chip(QStringLiteral("%0  %1").arg(filter_name(m_filter).toUpper()).arg(m_games.size()), true);
-		chip(tr_bpm("Sort: %0").arg(sort_name()).toUpper(), false);
-		chip(tr_bpm("Layout: %0").arg(layout_name()).toUpper(), false);
+		chip(QCoreApplication::translate("bpm", "Sort: %0").arg(sort_name()).toUpper(), false);
+		chip(QCoreApplication::translate("bpm", "Layout: %0").arg(layout_name()).toUpper(), false);
 
 		if (m_layout == library_layout::grid)
 		{
@@ -724,7 +719,7 @@ namespace bpm
 
 				if (const QString update = game_library::update_version(game); !update.isEmpty())
 				{
-					parts << tr_bpm("Update available: %0").arg(update);
+					parts << QCoreApplication::translate("bpm", "Update available: %0").arg(update);
 				}
 
 				p.setFont(info_font);
@@ -812,11 +807,11 @@ namespace bpm
 			p.setPen(fg);
 			p.drawText(QRectF(text_x, row.top(), text_w, row.height() / 2 + 6), Qt::AlignLeft | Qt::AlignBottom, elide_text(p, title_font, game->title, text_w));
 
-			QString info = game->serial + QStringLiteral("  |  ") + game->info->localized_category + (game->savestate.empty() ? QString() : QStringLiteral("  |  ") + tr_bpm("Savestate"));
+			QString info = game->serial + QStringLiteral("  |  ") + game->info->localized_category + (game->savestate.empty() ? QString() : QStringLiteral("  |  ") + QCoreApplication::translate("bpm", "Savestate"));
 
 			if (const QString update = game_library::update_version(game); !update.isEmpty())
 			{
-				info += QStringLiteral("  |  ") + tr_bpm("Update available: %0").arg(update);
+				info += QStringLiteral("  |  ") + QCoreApplication::translate("bpm", "Update available: %0").arg(update);
 			}
 
 			p.setFont(info_font);

@@ -22,11 +22,6 @@
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static constexpr qreal header_y = main_page::content_top + 4.0;
 	static constexpr qreal header_h = 44.0;
 	static constexpr qreal grid_top = header_y + header_h + 30.0;
@@ -123,7 +118,7 @@ namespace bpm
 			else if (!m_loading)
 			{
 				p.setFont(make_font(26));
-				draw_text_shadowed(p, area, Qt::AlignCenter, tr_bpm("The screenshot could not be loaded."), colors::text_dim);
+				draw_text_shadowed(p, area, Qt::AlignCenter, QCoreApplication::translate("bpm", "The screenshot could not be loaded."), colors::text_dim);
 			}
 
 			const QFont title_font = make_font(26, QFont::DemiBold);
@@ -180,10 +175,10 @@ namespace bpm
 
 			if (m_paths.size() > 1)
 			{
-				result.push_back({ button::left, tr_bpm("Previous/Next") });
+				result.push_back({ button::left, QCoreApplication::translate("bpm", "Previous/Next") });
 			}
 
-			result.push_back({ button::cancel, tr_bpm("Back") });
+			result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Back") });
 			return result;
 		}
 
@@ -304,10 +299,10 @@ namespace bpm
 	{
 		switch (mode)
 		{
-		case sort_mode::newest: return tr_bpm("Newest");
-		case sort_mode::oldest: return tr_bpm("Oldest");
-		case sort_mode::game_az: return tr_bpm("Game (A-Z)");
-		case sort_mode::game_za: return tr_bpm("Game (Z-A)");
+		case sort_mode::newest: return QCoreApplication::translate("bpm", "Newest");
+		case sort_mode::oldest: return QCoreApplication::translate("bpm", "Oldest");
+		case sort_mode::game_az: return QCoreApplication::translate("bpm", "Game (A-Z)");
+		case sort_mode::game_za: return QCoreApplication::translate("bpm", "Game (Z-A)");
 		case sort_mode::count: break;
 		}
 		return {};
@@ -382,7 +377,7 @@ namespace bpm
 			}
 		}
 
-		return qserial.isEmpty() ? tr_bpm("Unknown") : qserial;
+		return qserial.isEmpty() ? QCoreApplication::translate("bpm", "Unknown") : qserial;
 	}
 
 	void screenshots_page::request_thumbnail(const QString& path)
@@ -468,7 +463,7 @@ namespace bpm
 
 		std::sort(games.begin(), games.end(), [](const entry& a, const entry& b) { return a.name.compare(b.name, Qt::CaseInsensitive) < 0; });
 
-		std::vector<QString> texts{ tr_bpm("All Games (%0)").arg(m_all.size()) };
+		std::vector<QString> texts{ QCoreApplication::translate("bpm", "All Games (%0)").arg(m_all.size()) };
 		int current = 0;
 
 		for (usz i = 0; i < games.size(); i++)
@@ -481,7 +476,7 @@ namespace bpm
 			}
 		}
 
-		m_window.push_page(std::make_unique<choice_dialog>(m_window, tr_bpm("Show Screenshots Of"), std::move(texts), current, [this, games, alive = m_alive](int index)
+		m_window.push_page(std::make_unique<choice_dialog>(m_window, QCoreApplication::translate("bpm", "Show Screenshots Of"), std::move(texts), current, [this, games, alive = m_alive](int index)
 		{
 			if (!*alive || index < 0)
 			{
@@ -535,7 +530,7 @@ namespace bpm
 				}
 
 				play_ui_sound(ui_sound::accept);
-				m_window.push_page(make_screenshot_viewer(m_window, std::move(paths), m_selected, m_filter.empty() ? tr_bpm("Screenshots") : game_name(m_filter)));
+				m_window.push_page(make_screenshot_viewer(m_window, std::move(paths), m_selected, m_filter.empty() ? QCoreApplication::translate("bpm", "Screenshots") : game_name(m_filter)));
 			}
 			break;
 		default:
@@ -545,11 +540,11 @@ namespace bpm
 
 	std::vector<hint> screenshots_page::hints() const
 	{
-		std::vector<hint> result{ { button::square, tr_bpm("Game") }, { button::triangle, tr_bpm("Sort: %0").arg(sort_name(m_sort)) } };
+		std::vector<hint> result{ { button::square, QCoreApplication::translate("bpm", "Game") }, { button::triangle, QCoreApplication::translate("bpm", "Sort: %0").arg(sort_name(m_sort)) } };
 
 		if (!m_shown.empty())
 		{
-			result.push_back({ button::confirm, tr_bpm("View") });
+			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "View") });
 		}
 
 		return result;
@@ -569,7 +564,7 @@ namespace bpm
 			draw_button_glyph(p, button::square, QPointF(x + glyph_w / 2, header_y + header_h / 2), 30);
 			x += glyph_w + 12;
 
-			const QString text = QStringLiteral("%0  %1").arg((m_filter.empty() ? tr_bpm("All Games") : game_name(m_filter)).toUpper()).arg(m_shown.size());
+			const QString text = QStringLiteral("%0  %1").arg((m_filter.empty() ? QCoreApplication::translate("bpm", "All Games") : game_name(m_filter)).toUpper()).arg(m_shown.size());
 			const qreal w = std::min(text_width(p, chip_font, text) + 40, size.width() - x - metrics::margin);
 			const QRectF rect(x, header_y, w, header_h);
 			const QColor fg = draw_button_plate(p, rect, 1.0, button_style::normal, header_h / 2);
@@ -582,7 +577,7 @@ namespace bpm
 		{
 			p.setFont(make_font(28));
 			draw_text_shadowed(p, QRectF(0, grid_top + 120, size.width(), 60), Qt::AlignCenter,
-				m_loading && !m_loaded ? tr_bpm("Loading screenshots...") : tr_bpm("No screenshots yet. Take one from the home menu while playing."), colors::text_dim);
+				m_loading && !m_loaded ? QCoreApplication::translate("bpm", "Loading screenshots...") : QCoreApplication::translate("bpm", "No screenshots yet. Take one from the home menu while playing."), colors::text_dim);
 			p.restore();
 			return;
 		}

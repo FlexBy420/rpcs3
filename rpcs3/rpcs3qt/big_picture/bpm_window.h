@@ -321,6 +321,7 @@ namespace bpm
 		bool m_input_for_dialogs = false;
 
 		bool m_controller_connected = false;
+		bool m_language_change_pending = false;
 		bool m_play_movies = true;
 		bool m_play_music = true;
 		bool m_media_fade_in = true;

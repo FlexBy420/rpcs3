@@ -48,7 +48,7 @@ namespace bpm
 
 	struct sidebar_section
 	{
-		QString name;
+		tr_text name;
 		QString icon;
 		std::function<std::vector<list_item>()> builder;
 		std::function<void()> activate;
@@ -58,18 +58,18 @@ namespace bpm
 	class list_page : public page
 	{
 	public:
-		list_page(window& win, QString title, QString subtitle = {}, game_ptr game = nullptr);
+		list_page(window& win, tr_text title, tr_text subtitle = {}, game_ptr game = nullptr);
 
 		void set_items(std::vector<list_item> items);
 		void set_on_close(std::function<void()> on_close) { m_on_close = std::move(on_close); }
-		void set_empty_text(QString text) { m_empty_text = std::move(text); }
-		void set_subtitle(QString text) { m_subtitle = std::move(text); }
+		void set_empty_text(tr_text text) { m_empty_text = std::move(text); }
+		void set_subtitle(tr_text text) { m_subtitle = std::move(text); }
 		void set_right_reserve(qreal width) { m_right_reserve = width; }
 		void set_builder(std::function<std::vector<list_item>()> builder);
 		void set_sidebar(std::vector<sidebar_section> sections);
 		void rebuild();
 
-		void add_button(button btn, QString text, std::function<void()> action);
+		void add_button(button btn, tr_text text, std::function<void()> action);
 		void on_enter() override;
 		void on_refresh() override { rebuild(); }
 		void update(double dt) override;
@@ -95,13 +95,13 @@ namespace bpm
 		struct extra_button
 		{
 			button btn;
-			QString text;
+			tr_text text;
 			std::function<void()> action;
 		};
 
-		QString m_title;
-		QString m_subtitle;
-		QString m_empty_text;
+		tr_text m_title;
+		tr_text m_subtitle;
+		tr_text m_empty_text;
 		qreal m_right_reserve = 0.0;
 		game_ptr m_game;
 		std::vector<list_item> m_items;

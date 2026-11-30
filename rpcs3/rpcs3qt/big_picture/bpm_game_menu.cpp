@@ -32,11 +32,6 @@ extern atomic_t<bool> g_user_asked_for_recording;
 
 namespace bpm
 {
-	static QString tr_bpm(const char* text)
-	{
-		return QCoreApplication::translate("bpm", text);
-	}
-
 	static constexpr qreal left_width = 540.0;
 	static constexpr qreal right_width = 660.0;
 	static constexpr qreal entry_height = 60.0;
@@ -50,6 +45,14 @@ namespace bpm
 		, m_column(quick_menu ? right_column : left_column)
 	{
 		m_config_changed = g_backup_cfg.to_string() != g_cfg.to_string();
+
+		build_entries();
+	}
+
+	void game_menu_page::build_entries()
+	{
+		m_left.clear();
+		m_right.clear();
 
 		build_left();
 		build_right();
@@ -65,11 +68,16 @@ namespace bpm
 			}
 		}
 
-		// Start on the first entry that isn't a header
+		// Stay on an entry that exists and isn't a header
 		for (column col : { left_column, right_column })
 		{
 			const auto& list = entries(col);
 			usz& sel = m_selected[col];
+
+			if (sel >= list.size())
+			{
+				sel = 0;
+			}
 
 			while (sel < list.size() && list[sel].header)
 			{
@@ -78,9 +86,14 @@ namespace bpm
 		}
 	}
 
+	void game_menu_page::on_language_changed()
+	{
+		build_entries();
+	}
+
 	void game_menu_page::build_left()
 	{
-		m_left.push_back({ .text = tr_bpm("Resume Game"), .icon = QStringLiteral("play-button-arrowhead.png"), .activate = [this]()
+		m_left.push_back({ .text = QCoreApplication::translate("bpm", "Resume Game"), .icon = QStringLiteral("play-button-arrowhead.png"), .activate = [this]()
 		{
 			m_window.close_game_menu();
 		}});
@@ -121,11 +134,11 @@ namespace bpm
 
 		if (!trophy_name.empty())
 		{
-			m_left.push_back({ .text = tr_bpm("Trophies"), .icon = QStringLiteral("trophy-solid.png"), .activate = [this, trophy_name]()
+			m_left.push_back({ .text = QCoreApplication::translate("bpm", "Trophies"), .icon = QStringLiteral("trophy-solid.png"), .activate = [this, trophy_name]()
 			{
 				const std::string trophy_dir = "/dev_hdd0/home/" + Emu.GetUsr() + "/trophy/";
 
-				m_window.run_async<std::shared_ptr<trophy_game>>(tr_bpm("Loading trophies..."), [trophy_dir, trophy_name]()
+				m_window.run_async<std::shared_ptr<trophy_game>>(QCoreApplication::translate("bpm", "Loading trophies..."), [trophy_dir, trophy_name]()
 				{
 					return load_trophy_game(trophy_dir, trophy_name);
 				},
@@ -139,7 +152,7 @@ namespace bpm
 
 					if (!game)
 					{
-						win.show_message(tr_bpm("Trophies"), tr_bpm("The trophies of this game could not be loaded."), true);
+						win.show_message(QCoreApplication::translate("bpm", "Trophies"), QCoreApplication::translate("bpm", "The trophies of this game could not be loaded."), true);
 						return;
 					}
 
@@ -148,17 +161,17 @@ namespace bpm
 			}});
 		}
 
-		m_left.push_back({ .text = tr_bpm("Savestates"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
+		m_left.push_back({ .text = QCoreApplication::translate("bpm", "Savestates"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
 		{
 			open_savestates();
 		}});
 
-		m_left.push_back({ .text = tr_bpm("Settings"), .icon = QStringLiteral("settings.png"), .activate = [this]()
+		m_left.push_back({ .text = QCoreApplication::translate("bpm", "Settings"), .icon = QStringLiteral("settings.png"), .activate = [this]()
 		{
 			m_window.push_page(make_settings_hub_page(m_window, nullptr));
 		}});
 
-		m_left.push_back({ .text = tr_bpm("Power"), .icon = QStringLiteral("power-off-solid.png"), .activate = [this]()
+		m_left.push_back({ .text = QCoreApplication::translate("bpm", "Power"), .icon = QStringLiteral("power-off-solid.png"), .activate = [this]()
 		{
 			open_power_menu();
 		}});
@@ -185,25 +198,25 @@ namespace bpm
 			Emu.after_kill_callback = []() { Emu.Restart(true, false); };
 			Emu.SetContinuousMode(true);
 			Emu.Kill(false, true);
-		}, tr_bpm("Saving %0").arg(m_game ? m_game->title : QString()));
+		}, QCoreApplication::translate("bpm", "Saving %0").arg(m_game ? m_game->title : QString()));
 	}
 
 	void game_menu_page::load_state(u32 save_index, const QString& text)
 	{
-		m_window.ask(text, tr_bpm("Load this savestate? Progress since then will be lost."), tr_bpm("Load"), [this, save_index]()
+		m_window.ask(text, QCoreApplication::translate("bpm", "Load this savestate? Progress since then will be lost."), QCoreApplication::translate("bpm", "Load"), [this, save_index]()
 		{
 			gui_log.notice("Big Picture Mode: loading savestate %d from the home menu", save_index);
 
 			m_window.relaunch_game([save_index]()
 			{
 				boot_current_game_savestate(false, save_index);
-			}, tr_bpm("Loading savestate of %0").arg(m_game ? m_game->title : QString()));
+			}, QCoreApplication::translate("bpm", "Loading savestate of %0").arg(m_game ? m_game->title : QString()));
 		}, true);
 	}
 
 	void game_menu_page::open_savestates()
 	{
-		auto savestates = std::make_unique<list_page>(m_window, tr_bpm("Savestates"), m_game ? m_game->title : QString());
+		auto savestates = std::make_unique<list_page>(m_window, QT_TRANSLATE_NOOP("bpm", "Savestates"), m_game ? m_game->title : QString());
 
 		savestates->set_builder([this]()
 		{
@@ -212,10 +225,10 @@ namespace bpm
 
 			{
 				list_item item;
-				item.label = suspend_mode ? tr_bpm("Save State and Exit") : tr_bpm("Save State");
+				item.label = suspend_mode ? QCoreApplication::translate("bpm", "Save State and Exit") : QCoreApplication::translate("bpm", "Save State");
 				item.description = suspend_mode
-					? tr_bpm("Saves the current state of the game and closes it. The game continues from here the next time it is started.")
-					: tr_bpm("Saves the current state of the game and continues playing.");
+					? QCoreApplication::translate("bpm", "Saves the current state of the game and closes it. The game continues from here the next time it is started.")
+					: QCoreApplication::translate("bpm", "Saves the current state of the game and continues playing.");
 				item.icon = load_ui_image(QStringLiteral("home/256/floppy-disk-solid.png"));
 				item.activate = [this]() { save_state(); };
 				items.push_back(std::move(item));
@@ -227,7 +240,7 @@ namespace bpm
 				return items;
 			}
 
-			items.push_back({ .label = tr_bpm("Load Savestate"), .is_header = true });
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Load Savestate"), .is_header = true });
 
 			const u32 max_files = static_cast<u32>(std::min<u64>(g_cfg.savestate.max_files.get(), 50));
 
@@ -244,14 +257,14 @@ namespace bpm
 				fs::stat_t info{};
 				const QString saved = fs::get_stat(path, info) ? format_date_time(QDateTime::fromSecsSinceEpoch(info.mtime)) : QString();
 
-				const QString text = save_index == 1 ? tr_bpm("Load Last Savestate") : tr_bpm("Load Savestate %0 (Older)").arg(save_index);
+				const QString text = save_index == 1 ? QCoreApplication::translate("bpm", "Load Last Savestate") : QCoreApplication::translate("bpm", "Load Savestate %0 (Older)").arg(save_index);
 
 				list_item item;
 				item.label = text;
 				item.value = [saved]() { return saved; };
 				item.description = compatible
-					? (save_index == 1 ? tr_bpm("The newest savestate of this game.") : tr_bpm("Savestate %0, counted from the newest one.").arg(save_index))
-					: tr_bpm("This savestate was created by a different version of RPCS3 and can't be loaded.");
+					? (save_index == 1 ? QCoreApplication::translate("bpm", "The newest savestate of this game.") : QCoreApplication::translate("bpm", "Savestate %0, counted from the newest one.").arg(save_index))
+					: QCoreApplication::translate("bpm", "This savestate was created by a different version of RPCS3 and can't be loaded.");
 				item.enabled = [compatible]() { return compatible; };
 
 				if (QImage preview(QString::fromStdString(game_library::savestate_preview_path(path))); !preview.isNull())
@@ -269,7 +282,7 @@ namespace bpm
 
 			if (items.size() == 2)
 			{
-				items.push_back({ .label = tr_bpm("This game has no savestates yet."), .enabled = []() { return false; } });
+				items.push_back({ .label = QCoreApplication::translate("bpm", "This game has no savestates yet."), .enabled = []() { return false; } });
 			}
 
 			return items;
@@ -288,23 +301,23 @@ namespace bpm
 
 		std::vector<action> actions;
 
-		actions.push_back({ tr_bpm("Exit Game"), [this]()
+		actions.push_back({ QCoreApplication::translate("bpm", "Exit Game"), [this]()
 		{
-			m_window.ask(tr_bpm("Exit Game"), tr_bpm("Exit the game? Unsaved progress will be lost."), tr_bpm("Exit"), [this]()
+			m_window.ask(QCoreApplication::translate("bpm", "Exit Game"), QCoreApplication::translate("bpm", "Exit the game? Unsaved progress will be lost."), QCoreApplication::translate("bpm", "Exit"), [this]()
 			{
 				m_window.exit_game(false);
 			}, true);
 		}});
 
-		actions.push_back({ tr_bpm("Save State and Exit"), [this]()
+		actions.push_back({ QCoreApplication::translate("bpm", "Save State and Exit"), [this]()
 		{
 			gui_log.notice("Big Picture Mode: saving and closing the game from the power menu");
 			m_window.exit_game(true);
 		}});
 
-		actions.push_back({ tr_bpm("Restart Game"), [this]()
+		actions.push_back({ QCoreApplication::translate("bpm", "Restart Game"), [this]()
 		{
-			m_window.ask(tr_bpm("Restart Game"), tr_bpm("Restart the game? Unsaved progress will be lost."), tr_bpm("Restart"), [this]()
+			m_window.ask(QCoreApplication::translate("bpm", "Restart Game"), QCoreApplication::translate("bpm", "Restart the game? Unsaved progress will be lost."), QCoreApplication::translate("bpm", "Restart"), [this]()
 			{
 				gui_log.notice("Big Picture Mode: restarting the game from the home menu");
 
@@ -313,7 +326,7 @@ namespace bpm
 					// Keep the game window
 					Emu.SetContinuousMode(true);
 					Emu.Restart(true);
-				}, tr_bpm("Restarting %0").arg(m_game ? m_game->title : QString()));
+				}, QCoreApplication::translate("bpm", "Restarting %0").arg(m_game ? m_game->title : QString()));
 			}, true);
 		}});
 
@@ -322,27 +335,27 @@ namespace bpm
 			return [this, action, title, question]()
 			{
 				std::vector<dialog_button> buttons;
-				buttons.push_back({ tr_bpm("Cancel"), nullptr });
-				buttons.push_back({ tr_bpm("Don't Create Savestate"), [this, action]() { m_window.power_from_game(action, false); }, button_style::danger });
-				buttons.push_back({ tr_bpm("Create Savestate"), [this, action]() { m_window.power_from_game(action, true); } });
+				buttons.push_back({ QCoreApplication::translate("bpm", "Cancel"), nullptr });
+				buttons.push_back({ QCoreApplication::translate("bpm", "Don't Create Savestate"), [this, action]() { m_window.power_from_game(action, false); }, button_style::danger });
+				buttons.push_back({ QCoreApplication::translate("bpm", "Create Savestate"), [this, action]() { m_window.power_from_game(action, true); } });
 
-				m_window.push_page(std::make_unique<message_dialog>(m_window, title, question + QStringLiteral("\n\n") + tr_bpm("Do you want to create a savestate of the game first?"), std::move(buttons), 0, ui_sound::error));
+				m_window.push_page(std::make_unique<message_dialog>(m_window, title, question + QStringLiteral("\n\n") + QCoreApplication::translate("bpm", "Do you want to create a savestate of the game first?"), std::move(buttons), 0, ui_sound::error));
 			};
 		};
 
-		actions.push_back({ tr_bpm("Shut Down Computer"), system_power(window::power_action::shutdown, tr_bpm("Shut Down"), tr_bpm("Close the game, quit RPCS3 and shut down the computer?")) });
-		actions.push_back({ tr_bpm("Restart Computer"), system_power(window::power_action::restart, tr_bpm("Restart"), tr_bpm("Close the game, quit RPCS3 and restart the computer?")) });
-		actions.push_back({ tr_bpm("Sleep"), system_power(window::power_action::sleep, tr_bpm("Sleep"), tr_bpm("Put the computer to sleep?")) });
+		actions.push_back({ QCoreApplication::translate("bpm", "Shut Down Computer"), system_power(window::power_action::shutdown, QCoreApplication::translate("bpm", "Shut Down"), QCoreApplication::translate("bpm", "Close the game, quit RPCS3 and shut down the computer?")) });
+		actions.push_back({ QCoreApplication::translate("bpm", "Restart Computer"), system_power(window::power_action::restart, QCoreApplication::translate("bpm", "Restart"), QCoreApplication::translate("bpm", "Close the game, quit RPCS3 and restart the computer?")) });
+		actions.push_back({ QCoreApplication::translate("bpm", "Sleep"), system_power(window::power_action::sleep, QCoreApplication::translate("bpm", "Sleep"), QCoreApplication::translate("bpm", "Put the computer to sleep?")) });
 
-		actions.push_back({ tr_bpm("Quit RPCS3"), [this]()
+		actions.push_back({ QCoreApplication::translate("bpm", "Quit RPCS3"), [this]()
 		{
-			m_window.ask(tr_bpm("Quit RPCS3"), tr_bpm("Close the game and quit RPCS3? Unsaved progress will be lost."), tr_bpm("Quit"), [this]()
+			m_window.ask(QCoreApplication::translate("bpm", "Quit RPCS3"), QCoreApplication::translate("bpm", "Close the game and quit RPCS3? Unsaved progress will be lost."), QCoreApplication::translate("bpm", "Quit"), [this]()
 			{
 				m_window.quit_from_game();
 			}, true);
 		}});
 
-		actions.push_back({ tr_bpm("Cancel"), nullptr });
+		actions.push_back({ QCoreApplication::translate("bpm", "Cancel"), nullptr });
 
 		std::vector<QString> texts;
 		for (const action& a : actions)
@@ -350,7 +363,7 @@ namespace bpm
 			texts.push_back(a.text);
 		}
 
-		m_window.push_page(std::make_unique<choice_dialog>(m_window, tr_bpm("Power"), std::move(texts), -1, [actions = std::move(actions)](int index)
+		m_window.push_page(std::make_unique<choice_dialog>(m_window, QCoreApplication::translate("bpm", "Power"), std::move(texts), -1, [actions = std::move(actions)](int index)
 		{
 			if (index >= 0 && static_cast<usz>(index) < actions.size() && actions[index].run)
 			{
@@ -473,11 +486,11 @@ namespace bpm
 		};
 
 		// Quick actions
-		header(tr_bpm("Quick Actions"));
+		header(QCoreApplication::translate("bpm", "Quick Actions"));
 
 		const bool suspend_mode = g_cfg.savestate.suspend_emu.get();
 
-		m_right.push_back({ .text = suspend_mode ? tr_bpm("Save State and Exit") : tr_bpm("Save State"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
+		m_right.push_back({ .text = suspend_mode ? QCoreApplication::translate("bpm", "Save State and Exit") : QCoreApplication::translate("bpm", "Save State"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
 		{
 			save_state();
 		}});
@@ -489,7 +502,7 @@ namespace bpm
 				break;
 			}
 
-			const QString text = save_index == 1 ? tr_bpm("Load Last Savestate") : tr_bpm("Load Savestate %0 (Older)").arg(save_index);
+			const QString text = save_index == 1 ? QCoreApplication::translate("bpm", "Load Last Savestate") : QCoreApplication::translate("bpm", "Load Savestate %0 (Older)").arg(save_index);
 
 			m_right.push_back({ .text = text, .icon = QStringLiteral("rotate-left-solid.png"), .activate = [this, save_index, text]()
 			{
@@ -497,47 +510,47 @@ namespace bpm
 			}});
 		}
 
-		m_right.push_back({ .text = tr_bpm("Take Screenshot"), .icon = QStringLiteral("screenshot.png"), .activate = [this]()
+		m_right.push_back({ .text = QCoreApplication::translate("bpm", "Take Screenshot"), .icon = QStringLiteral("screenshot.png"), .activate = [this]()
 		{
 			// The screenshot is taken from the next frame of the game
 			m_window.close_game_menu([]() { g_user_asked_for_screenshot = true; });
 		}});
 
-		m_right.push_back({ .text = tr_bpm("Start/Stop Recording"), .icon = QStringLiteral("video-camera.png"), .activate = [this]()
+		m_right.push_back({ .text = QCoreApplication::translate("bpm", "Start/Stop Recording"), .icon = QStringLiteral("video-camera.png"), .activate = [this]()
 		{
 			m_window.close_game_menu([]() { g_user_asked_for_recording = true; });
 		}});
 
 		// Settings that can be changed while the game runs
-		header(tr_bpm("Performance Overlay"));
-		toggle(tr_bpm("Show Performance Overlay"), g_cfg.video.perf_overlay.enabled);
-		choice(tr_bpm("Detail Level"), g_cfg.video.perf_overlay.level);
-		toggle(tr_bpm("Framerate Graph"), g_cfg.video.perf_overlay.framerate_graph_enabled);
-		toggle(tr_bpm("Frametime Graph"), g_cfg.video.perf_overlay.frametime_graph_enabled);
-		choice(tr_bpm("Position"), g_cfg.video.perf_overlay.position);
+		header(QCoreApplication::translate("bpm", "Performance Overlay"));
+		toggle(QCoreApplication::translate("bpm", "Show Performance Overlay"), g_cfg.video.perf_overlay.enabled);
+		choice(QCoreApplication::translate("bpm", "Detail Level"), g_cfg.video.perf_overlay.level);
+		toggle(QCoreApplication::translate("bpm", "Framerate Graph"), g_cfg.video.perf_overlay.framerate_graph_enabled);
+		toggle(QCoreApplication::translate("bpm", "Frametime Graph"), g_cfg.video.perf_overlay.frametime_graph_enabled);
+		choice(QCoreApplication::translate("bpm", "Position"), g_cfg.video.perf_overlay.position);
 
-		header(tr_bpm("Video"));
-		choice(tr_bpm("Framerate Limit"), g_cfg.video.frame_limit);
-		choice(tr_bpm("VSync"), g_cfg.video.vsync);
-		number(tr_bpm("Resolution Scale"), g_cfg.video.resolution_scale_percent, 25, QStringLiteral("%"), QString());
-		number(tr_bpm("Anisotropic Filter"), g_cfg.video.anisotropic_level_override, 2, QStringLiteral("x"), tr_bpm("Auto"));
-		choice(tr_bpm("Output Scaling"), g_cfg.video.output_scaling);
-		toggle(tr_bpm("Stretch To Display Area"), g_cfg.video.stretch_to_display_area);
+		header(QCoreApplication::translate("bpm", "Video"));
+		choice(QCoreApplication::translate("bpm", "Framerate Limit"), g_cfg.video.frame_limit);
+		choice(QCoreApplication::translate("bpm", "VSync"), g_cfg.video.vsync);
+		number(QCoreApplication::translate("bpm", "Resolution Scale"), g_cfg.video.resolution_scale_percent, 25, QStringLiteral("%"), QString());
+		number(QCoreApplication::translate("bpm", "Anisotropic Filter"), g_cfg.video.anisotropic_level_override, 2, QStringLiteral("x"), QCoreApplication::translate("bpm", "Auto"));
+		choice(QCoreApplication::translate("bpm", "Output Scaling"), g_cfg.video.output_scaling);
+		toggle(QCoreApplication::translate("bpm", "Stretch To Display Area"), g_cfg.video.stretch_to_display_area);
 
-		header(tr_bpm("Advanced"));
-		number(tr_bpm("Max CPU Preemptions"), g_cfg.core.max_cpu_preempt_count_per_frame, 1, QString(), tr_bpm("Off"));
-		number(tr_bpm("VBlank Frequency"), g_cfg.video.vblank_rate, 30, QStringLiteral(" Hz"), QString());
-		toggle(tr_bpm("VBlank NTSC Fixup"), g_cfg.video.vblank_ntsc);
-		number(tr_bpm("Preferred SPU Threads"), g_cfg.core.preferred_spu_threads, 1, QString(), tr_bpm("Auto"));
-		choice(tr_bpm("Sleep Timers Accuracy"), g_cfg.core.sleep_timers_accuracy);
+		header(QCoreApplication::translate("bpm", "Advanced"));
+		number(QCoreApplication::translate("bpm", "Max CPU Preemptions"), g_cfg.core.max_cpu_preempt_count_per_frame, 1, QString(), QCoreApplication::translate("bpm", "Off"));
+		number(QCoreApplication::translate("bpm", "VBlank Frequency"), g_cfg.video.vblank_rate, 30, QStringLiteral(" Hz"), QString());
+		toggle(QCoreApplication::translate("bpm", "VBlank NTSC Fixup"), g_cfg.video.vblank_ntsc);
+		number(QCoreApplication::translate("bpm", "Preferred SPU Threads"), g_cfg.core.preferred_spu_threads, 1, QString(), QCoreApplication::translate("bpm", "Auto"));
+		choice(QCoreApplication::translate("bpm", "Sleep Timers Accuracy"), g_cfg.core.sleep_timers_accuracy);
 
-		header(tr_bpm("Audio"));
-		number(tr_bpm("Master Volume"), g_cfg.audio.volume, 5, QStringLiteral("%"), QString());
+		header(QCoreApplication::translate("bpm", "Audio"));
+		number(QCoreApplication::translate("bpm", "Master Volume"), g_cfg.audio.volume, 5, QStringLiteral("%"), QString());
 
 		// Changes only last for this session unless they are saved
-		header(tr_bpm("Changes"));
+		header(QCoreApplication::translate("bpm", "Changes"));
 
-		m_right.push_back({ .text = tr_bpm("Save Settings for This Game"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
+		m_right.push_back({ .text = QCoreApplication::translate("bpm", "Save Settings for This Game"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
 		{
 			gui_log.notice("Big Picture Mode: saving the settings of the running game");
 			Emulator::SaveSettings(g_cfg.to_string(), Emu.GetTitleID());
@@ -552,7 +565,7 @@ namespace bpm
 			play_ui_sound(ui_sound::ok);
 		}, .enabled = [this]() { return m_config_changed; } });
 
-		m_right.push_back({ .text = tr_bpm("Discard Changes"), .icon = QStringLiteral("circle-left-solid.png"), .activate = [this]()
+		m_right.push_back({ .text = QCoreApplication::translate("bpm", "Discard Changes"), .icon = QStringLiteral("circle-left-solid.png"), .activate = [this]()
 		{
 			gui_log.notice("Big Picture Mode: discarding the setting changes of the running game");
 			g_cfg.from_string(g_backup_cfg.to_string());
@@ -719,20 +732,20 @@ namespace bpm
 
 		if (sel < list.size() && list[sel].change)
 		{
-			result.push_back({ button::left, tr_bpm("Change") });
+			result.push_back({ button::left, QCoreApplication::translate("bpm", "Change") });
 		}
 
 		if (m_column == left_column && !m_right.empty())
 		{
-			result.push_back({ button::r1, tr_bpm("Quick Menu") });
+			result.push_back({ button::r1, QCoreApplication::translate("bpm", "Quick Menu") });
 		}
 		else if (m_column == right_column && !m_left.empty())
 		{
-			result.push_back({ button::l1, tr_bpm("Home Menu") });
+			result.push_back({ button::l1, QCoreApplication::translate("bpm", "Home Menu") });
 		}
 
-		result.push_back({ button::confirm, tr_bpm("Select") });
-		result.push_back({ button::cancel, tr_bpm("Resume") });
+		result.push_back({ button::confirm, QCoreApplication::translate("bpm", "Select") });
+		result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Resume") });
 		return result;
 	}
 
@@ -929,7 +942,7 @@ namespace bpm
 
 		// "Paused" pill next to the serial
 		{
-			const QString text = (Emu.IsPaused() ? tr_bpm("Paused") : tr_bpm("Running")).toUpper();
+			const QString text = (Emu.IsPaused() ? QCoreApplication::translate("bpm", "Paused") : QCoreApplication::translate("bpm", "Running")).toUpper();
 			const QFont font = make_font(16, QFont::Bold, 1.5);
 			const qreal w = text_width(p, font, text) + 32.0;
 			const QRectF pill(left_panel.right() - panel_padding - w, y - 2, w, 32.0);
@@ -956,7 +969,7 @@ namespace bpm
 
 			p.setFont(make_font(30, QFont::DemiBold));
 			p.setPen(colors::text);
-			p.drawText(QRectF(right_inner_left, metrics::top_bar_height, right_inner_w, 50), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Quick Menu"));
+			p.drawText(QRectF(right_inner_left, metrics::top_bar_height, right_inner_w, 50), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Quick Menu"));
 
 			const QRectF list_area(right_inner_left, metrics::top_bar_height + 56, right_inner_w, bottom - metrics::top_bar_height - 56 - 12);
 
