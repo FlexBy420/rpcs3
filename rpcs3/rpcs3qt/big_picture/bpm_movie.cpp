@@ -4,6 +4,8 @@
 #include "rpcs3qt/qt_video_source.h"
 #include "Emu/system_utils.hpp"
 
+#include <algorithm>
+
 namespace bpm
 {
 	class movie_player::source : public qt_video_source
@@ -16,12 +18,18 @@ namespace bpm
 			{
 				if (QPixmap pixmap = get_movie_image(frame); !pixmap.isNull())
 				{
+					if (m_frame.isNull())
+					{
+						m_first_frame.start();
+					}
+
 					m_frame = std::move(pixmap);
 				}
 			});
 		}
 
 		QPixmap m_frame;
+		QElapsedTimer m_first_frame;
 	};
 
 	movie_player::movie_player() = default;
@@ -31,9 +39,9 @@ namespace bpm
 		stop();
 	}
 
-	void movie_player::play(const game_ptr& game, bool video, bool music)
+	void movie_player::play(const game_ptr& game, bool video, bool music, bool fade_in)
 	{
-		if (game == m_game && video == m_video && music == m_music)
+		if (game == m_game && video == m_video && music == m_music && fade_in == m_fade_in)
 		{
 			return;
 		}
@@ -48,10 +56,12 @@ namespace bpm
 		m_game = game;
 		m_video = video;
 		m_music = music;
+		m_fade_in = fade_in;
 
 		const GameInfo& info = *game->info;
 
 		m_source = std::make_unique<source>();
+		m_source->set_fade_in(fade_in);
 
 		if (info.is_iso_file)
 		{
@@ -93,5 +103,15 @@ namespace bpm
 		}
 
 		return m_source->m_frame;
+	}
+
+	qreal movie_player::frame_opacity() const
+	{
+		if (!m_fade_in || !m_source || !m_source->m_first_frame.isValid())
+		{
+			return 1.0;
+		}
+
+		return std::clamp(m_source->m_first_frame.elapsed() / 800.0, 0.0, 1.0);
 	}
 }

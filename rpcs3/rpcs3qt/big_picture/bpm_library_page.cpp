@@ -58,6 +58,18 @@ namespace bpm
 			m_filter = saved;
 		}
 
+		if (m_filter == "disc" || m_filter == "digital" || m_filter == "classics")
+		{
+			m_filter = QStringLiteral("all");
+		}
+
+		const QStringList hidden_categories = settings->GetValue(settings::library_hidden_categories).toStringList();
+
+		for (usz i = 0; i < m_categories.size(); i++)
+		{
+			m_categories[i] = !hidden_categories.contains(game_library::category_id(static_cast<game_category>(i)));
+		}
+
 		rebuild();
 	}
 
@@ -72,10 +84,10 @@ namespace bpm
 		rebuild();
 	}
 
-	std::vector<game_ptr> library_page::filtered(const QString& id) const
+	std::vector<game_ptr> library_page::filtered(const QString& id, bool apply_categories) const
 	{
 		const game_library& lib = m_window.library();
-		std::vector<game_ptr> games = lib.all();
+		std::vector<game_ptr> games = id == "hidden" ? lib.hidden() : lib.all();
 
 		const auto keep = [&games](auto&& pred)
 		{
@@ -83,22 +95,41 @@ namespace bpm
 		};
 
 		if (id == "recent") keep([](const game_ptr& g) { return g->last_played.isValid(); });
-		else if (id == "disc") keep([](const game_ptr& g) { return g->kind == game_kind::disc; });
-		else if (id == "digital") keep([](const game_ptr& g) { return g->kind == game_kind::digital; });
-		else if (id == "classics") keep([](const game_ptr& g) { return g->kind == game_kind::classic; });
 		else if (id == "savestates") keep([](const game_ptr& g) { return !g->savestate.empty(); });
 		else if (id.startsWith(collection_prefix)) games = lib.collection_games(id.mid(collection_prefix.size()));
 
+		if (apply_categories)
+		{
+			keep([this](const game_ptr& g) { return category_shown(g->category); });
+		}
+
 		return games;
+	}
+
+	void library_page::set_category_shown(game_category category, bool shown)
+	{
+		m_categories[static_cast<usz>(category)] = shown;
+
+		QStringList hidden_categories;
+
+		for (usz i = 0; i < m_categories.size(); i++)
+		{
+			if (!m_categories[i])
+			{
+				hidden_categories << game_library::category_id(static_cast<game_category>(i));
+			}
+		}
+
+		m_window.get_gui_settings()->SetValue(settings::library_hidden_categories, hidden_categories);
+		m_grid.set_games({});
+		rebuild();
 	}
 
 	QString library_page::filter_name(const QString& id) const
 	{
 		if (id == "recent") return tr_bpm("Recently Played");
-		if (id == "disc") return tr_bpm("Disc Games");
-		if (id == "digital") return tr_bpm("Digital Games");
-		if (id == "classics") return tr_bpm("Classics");
 		if (id == "savestates") return tr_bpm("With Savestates");
+		if (id == "hidden") return tr_bpm("Hidden Games");
 		if (id.startsWith(collection_prefix)) return id.mid(collection_prefix.size());
 		return tr_bpm("All Games");
 	}
@@ -107,7 +138,7 @@ namespace bpm
 	{
 		std::vector<filter> result;
 
-		for (const char* id : { "all", "recent", "disc", "digital", "classics", "savestates" })
+		for (const char* id : { "all", "recent", "savestates", "hidden" })
 		{
 			const QString qid = QString::fromLatin1(id);
 			result.push_back({ qid, filter_name(qid), filtered(qid).size(), false });
@@ -178,6 +209,21 @@ namespace bpm
 		}
 
 		m_xmb_scroll = static_cast<qreal>(m_selected);
+	}
+
+	bool library_page::at_top() const
+	{
+		if (m_games.empty())
+		{
+			return true;
+		}
+
+		if (m_layout == library_layout::grid)
+		{
+			return m_grid.selected() < std::max<usz>(1, m_grid.columns());
+		}
+
+		return m_selected == 0;
 	}
 
 	game_ptr library_page::focused_game() const
@@ -258,7 +304,24 @@ namespace bpm
 		{
 			std::vector<list_item> items;
 			item_collections->clear();
-			items.push_back({ .label = tr_bpm("Games"), .is_header = true });
+			items.push_back({ .label = tr_bpm("Categories"), .is_header = true });
+
+			const std::vector<game_ptr> view = filtered(m_filter, false);
+
+			for (usz i = 0; i < static_cast<usz>(game_category::count); i++)
+			{
+				const game_category category = static_cast<game_category>(i);
+				const usz count = std::count_if(view.cbegin(), view.cend(), [category](const game_ptr& g) { return g->category == category; });
+
+				list_item item;
+				item.label = game_library::category_name(category);
+				item.value = [count]() { return QString::number(count); };
+				item.checked = [this, category]() { return category_shown(category); };
+				item.change = [this, category](int) { set_category_shown(category, !category_shown(category)); };
+				items.push_back(std::move(item));
+			}
+
+			items.push_back({ .label = tr_bpm("Show"), .is_header = true });
 
 			bool collections_header = false;
 

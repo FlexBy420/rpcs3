@@ -14,6 +14,7 @@
 #include "rpcs3qt/game_list_actions.h"
 #include "rpcs3qt/game_list_frame.h"
 #include "rpcs3qt/gui_settings.h"
+#include "rpcs3qt/gui_application.h"
 #include "rpcs3qt/persistent_settings.h"
 #include "rpcs3qt/tooltips.h"
 #include "Emu/Audio/audio_device_enumerator.h"
@@ -284,7 +285,7 @@ namespace bpm
 				{ section::emulator, emu_settings_type::PerfOverlayOpacity, "Performance Overlay", "Opacity", QString() },
 				{ section::emulator, emu_settings_type::PerfOverlayFramerateDatapoints, "Performance Overlay", "Framerate datapoints", QString() },
 				{ section::emulator, emu_settings_type::PerfOverlayFrametimeDatapoints, "Performance Overlay", "Frametime datapoints", QString() },
-				{ section::gui, emu_settings_type::StartBigPictureModeOnBoot, "UI Options", "Open Big Picture Mode on boot", t.settings.start_big_picture_mode_on_boot },
+				// StartBigPictureModeOnBoot is "Start RPCS3 in Big Picture Mode" in the Big Picture Mode settings
 				{ section::debug, emu_settings_type::DebugOutput, "GPU", "Debug Output", t.settings.debug_output },
 				{ section::debug, emu_settings_type::DebugOverlay, "GPU", "Debug Overlay", t.settings.debug_overlay },
 				{ section::debug, emu_settings_type::DisableAsyncHostMM, "GPU", "Disable Asynchronous Memory Manager", t.settings.disable_async_host_mm },
@@ -822,6 +823,8 @@ namespace bpm
 					settings->SetValue(settings::art, wrap(settings->GetValue(settings::art).toInt() + dir, 3));
 					win.apply_settings();
 				};
+				make_dropdown(item, []() { return std::vector<QString>{ tr_bpm("Icons"), tr_bpm("Covers"), tr_bpm("3D covers") }; },
+					[settings]() { return std::clamp(settings->GetValue(settings::art).toInt(), 0, 2); });
 				items.push_back(std::move(item));
 			}
 
@@ -845,10 +848,84 @@ namespace bpm
 					settings->SetValue(settings::library_layout, wrap(settings->GetValue(settings::library_layout).toInt() + dir, static_cast<int>(library_layout::count)));
 					win.apply_settings();
 				};
+				make_dropdown(item, []() { return std::vector<QString>{ tr_bpm("Grid"), tr_bpm("XMB"), tr_bpm("List") }; },
+					[settings]() { return std::clamp(settings->GetValue(settings::library_layout).toInt(), 0, static_cast<int>(library_layout::count) - 1); });
 				items.push_back(std::move(item));
 			}
 
 			items.push_back({ .label = tr_bpm("Interface"), .is_header = true });
+
+			{
+				const auto codes = []()
+				{
+					QStringList result = gui_application::GetAvailableLanguageCodes();
+					const QString english = QLocale(QLocale::English).bcp47Name();
+
+					if (!result.contains(english))
+					{
+						result.prepend(english);
+					}
+
+					return result;
+				};
+
+				const auto language_name = [](const QString& code)
+				{
+					const QLocale locale(code);
+					QString name = locale.nativeLanguageName();
+
+					if (name.isEmpty())
+					{
+						name = QLocale::languageToString(locale.language());
+					}
+
+					if (!name.isEmpty())
+					{
+						name[0] = name[0].toUpper();
+					}
+
+					const QString english = QLocale::languageToString(locale.language());
+					return name == english ? name : QStringLiteral("%0 (%1)").arg(name, english);
+				};
+
+				const auto current = [settings, codes]()
+				{
+					return static_cast<int>(codes().indexOf(settings->GetValue(gui::loc_language).toString()));
+				};
+
+				const auto set_language = [&win, codes](int index)
+				{
+					const QStringList list = codes();
+
+					if (index >= 0 && index < list.size())
+					{
+						Q_EMIT win.request_language_change(list[index]);
+					}
+				};
+
+				list_item item;
+				item.label = tr_bpm("Language");
+				item.description = tr_bpm("The language of RPCS3 and Big Picture Mode.");
+				item.value = [settings, language_name]()
+				{
+					const QString code = settings->GetValue(gui::loc_language).toString();
+					return language_name(code.isEmpty() ? QLocale(QLocale::English).bcp47Name() : code);
+				};
+				item.change = [current, set_language, codes](int dir)
+				{
+					const int count = static_cast<int>(codes().size());
+					set_language(wrap(std::max(0, current()) + dir, count));
+				};
+				item.choices = [codes, language_name]()
+				{
+					std::vector<QString> names;
+					for (const QString& code : codes()) names.push_back(language_name(code));
+					return names;
+				};
+				item.chosen = current;
+				item.choose = set_language;
+				items.push_back(std::move(item));
+			}
 
 			{
 				list_item item;
@@ -873,11 +950,11 @@ namespace bpm
 				list_item item;
 				item.label = tr_bpm("Date format");
 				item.description = tr_bpm("How dates are shown, e.g. for trophies and savestates.");
-				item.value = [settings]()
+				const auto date_name = [](int format)
 				{
 					const QDate sample(2025, 12, 31);
 
-					switch (static_cast<date_format>(settings->GetValue(settings::date_format).toInt()))
+					switch (static_cast<date_format>(format))
 					{
 					case date_format::dmy: return tr_bpm("DD/MM/YYYY");
 					case date_format::ymd: return tr_bpm("YYYY/MM/DD");
@@ -888,11 +965,18 @@ namespace bpm
 
 					return tr_bpm("System (%0)").arg(QLocale::system().toString(sample, QLocale::ShortFormat));
 				};
+				item.value = [settings, date_name]() { return date_name(settings->GetValue(settings::date_format).toInt()); };
 				item.change = [&win, settings](int dir)
 				{
 					settings->SetValue(settings::date_format, wrap(settings->GetValue(settings::date_format).toInt() + dir, static_cast<int>(date_format::count)));
 					win.apply_settings();
 				};
+				make_dropdown(item, [date_name]()
+				{
+					std::vector<QString> names;
+					for (int i = 0; i < static_cast<int>(date_format::count); i++) names.push_back(date_name(i));
+					return names;
+				}, [settings]() { return std::clamp(settings->GetValue(settings::date_format).toInt(), 0, static_cast<int>(date_format::count) - 1); });
 				items.push_back(std::move(item));
 			}
 
@@ -900,9 +984,9 @@ namespace bpm
 				list_item item;
 				item.label = tr_bpm("Time format");
 				item.description = tr_bpm("How times are shown, e.g. the clock at the top and the times of trophies and savestates.");
-				item.value = [settings]()
+				const auto time_name = [](int format)
 				{
-					switch (static_cast<time_format>(settings->GetValue(settings::time_format).toInt()))
+					switch (static_cast<time_format>(format))
 					{
 					case time_format::h24: return tr_bpm("24-hour (23:59)");
 					case time_format::h12: return tr_bpm("12-hour (11:59 PM)");
@@ -912,16 +996,43 @@ namespace bpm
 
 					return tr_bpm("System (%0)").arg(QLocale::system().toString(QTime(23, 59), QLocale::ShortFormat));
 				};
+				item.value = [settings, time_name]() { return time_name(settings->GetValue(settings::time_format).toInt()); };
 				item.change = [&win, settings](int dir)
 				{
 					settings->SetValue(settings::time_format, wrap(settings->GetValue(settings::time_format).toInt() + dir, static_cast<int>(time_format::count)));
 					win.apply_settings();
 				};
+				make_dropdown(item, [time_name]()
+				{
+					std::vector<QString> names;
+					for (int i = 0; i < static_cast<int>(time_format::count); i++) names.push_back(time_name(i));
+					return names;
+				}, [settings]() { return std::clamp(settings->GetValue(settings::time_format).toInt(), 0, static_cast<int>(time_format::count) - 1); });
 				items.push_back(std::move(item));
 			}
 
 			items.push_back(toggle(settings::play_movies, tr_bpm("Animated icons"), tr_bpm("Plays the animated icon (ICON1) of the selected game.")));
 			items.push_back(toggle(settings::play_music, tr_bpm("Game music"), tr_bpm("Plays the background music (SND0) of the selected game.")));
+			{
+				list_item item;
+				item.label = tr_bpm("Icon media playback");
+				item.description = tr_bpm("Fade in: the animated icon and the music of the selected game start after a short delay and fade in.\n\nImmediately: they start right away at full volume.");
+				item.value = [settings]() { return settings->GetValue(settings::media_fade_in).toBool() ? tr_bpm("Fade in") : tr_bpm("Immediately"); };
+				item.change = [&win, settings](int)
+				{
+					settings->SetValue(settings::media_fade_in, !settings->GetValue(settings::media_fade_in).toBool());
+					win.apply_settings();
+				};
+				item.choices = []() { return std::vector<QString>{ tr_bpm("Fade in"), tr_bpm("Immediately") }; };
+				item.chosen = [settings]() { return settings->GetValue(settings::media_fade_in).toBool() ? 0 : 1; };
+				item.choose = [&win, settings](int index)
+				{
+					settings->SetValue(settings::media_fade_in, index == 0);
+					win.apply_settings();
+				};
+				items.push_back(std::move(item));
+			}
+
 			items.push_back(toggle(settings::ui_sounds, tr_bpm("Interface sounds"), tr_bpm("Plays the system sound effects (cursor, confirm, back, trophy, ...) while navigating.\n\nThe sounds are taken from the sound effects you installed in the Sound Effect Manager of the regular RPCS3 window.")));
 
 			items.push_back({ .label = tr_bpm("System"), .is_header = true });
@@ -944,6 +1055,12 @@ namespace bpm
 					settings->SetValue(settings::screen, screens[wrap(current + dir, static_cast<int>(screens.size()))]->name());
 					win.apply_settings();
 				};
+				make_dropdown(item, []()
+				{
+					std::vector<QString> names;
+					for (const QScreen* screen : QGuiApplication::screens()) names.push_back(screen->name());
+					return names;
+				}, [&win]() { return std::max(0, static_cast<int>(QGuiApplication::screens().indexOf(win.target_screen()))); });
 				items.push_back(std::move(item));
 			}
 
@@ -1531,19 +1648,29 @@ namespace bpm
 				items.push_back(std::move(item));
 			}
 
+			if (game->hidden)
+			{
+				list_item item;
+				item.label = tr_bpm("Show game in game list");
+				item.description = tr_bpm("Shows this hidden game in the library again.");
+				item.activate = [&win, game]()
+				{
+					win.library().set_hidden(game, false);
+					win.pop_to_root();
+				};
+				items.push_back(std::move(item));
+			}
+			else
 			{
 				list_item item;
 				item.label = tr_bpm("Hide game in game list");
-				item.description = tr_bpm("Hidden games can be shown again in the regular RPCS3 window.");
-				item.activate = [&win, game, qserial]()
+				item.description = tr_bpm("Hidden games can be shown again from the filters of the library.");
+				item.activate = [&win, game]()
 				{
-					win.ask(tr_bpm("Hide Game"), tr_bpm("Hide %0 in the game list?").arg(game->title), tr_bpm("Hide"), [&win, qserial]()
+					win.ask(tr_bpm("Hide Game"), tr_bpm("Hide %0 in the game list?").arg(game->title), tr_bpm("Hide"), [&win, game]()
 					{
-						game_list_frame* list = win.game_list();
-						list->hidden_list().insert(qserial);
-						win.get_gui_settings()->SetValue(gui::gl_hidden_list, QStringList(list->hidden_list().values()));
 						win.pop_to_root();
-						list->Refresh();
+						win.library().set_hidden(game, true);
 					});
 				};
 				items.push_back(std::move(item));

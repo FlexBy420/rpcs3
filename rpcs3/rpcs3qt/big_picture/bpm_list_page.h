@@ -6,6 +6,7 @@
 #include <QImage>
 
 #include <functional>
+#include <unordered_map>
 #include <vector>
 
 namespace bpm
@@ -30,6 +31,21 @@ namespace bpm
 		std::function<qreal()> slider;
 	};
 
+	inline void make_dropdown(list_item& item, std::function<std::vector<QString>()> names, std::function<int()> current)
+	{
+		item.choices = std::move(names);
+		item.chosen = current;
+		item.choose = [change = item.change, current](int index)
+		{
+			const int now = current();
+
+			if (change && index >= 0 && now >= 0 && index != now)
+			{
+				change(index - now);
+			}
+		};
+	}
+
 	struct sidebar_section
 	{
 		QString name;
@@ -48,6 +64,7 @@ namespace bpm
 		void set_on_close(std::function<void()> on_close) { m_on_close = std::move(on_close); }
 		void set_empty_text(QString text) { m_empty_text = std::move(text); }
 		void set_subtitle(QString text) { m_subtitle = std::move(text); }
+		void set_right_reserve(qreal width) { m_right_reserve = width; }
 		void set_builder(std::function<std::vector<list_item>()> builder);
 		void set_sidebar(std::vector<sidebar_section> sections);
 		void rebuild();
@@ -85,6 +102,7 @@ namespace bpm
 		QString m_title;
 		QString m_subtitle;
 		QString m_empty_text;
+		qreal m_right_reserve = 0.0;
 		game_ptr m_game;
 		std::vector<list_item> m_items;
 		std::vector<extra_button> m_buttons;
@@ -98,6 +116,9 @@ namespace bpm
 		qreal m_desc_scroll = 0.0;
 		qreal m_desc_scroll_target = 0.0;
 		qreal m_desc_max_scroll = 0.0;
+		double m_desc_auto_time = 0.0; // Automatic scrolling of a long description, negative while paused
+		std::unordered_map<QString, qreal> m_desc_cache; // Height of the wrapped descriptions
+		qreal m_desc_cache_width = -1.0;
 		std::function<void()> m_on_close;
 		bool m_closed = false;
 

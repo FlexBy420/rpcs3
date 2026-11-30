@@ -60,6 +60,16 @@ void qt_video_source::set_iso_path(const std::string& iso_path)
 	m_iso_path = iso_path;
 }
 
+void qt_video_source::set_fade_in(bool fade_in)
+{
+	m_fade_in = fade_in;
+
+	if (m_audio_instance_index == qt_audio_instance::gui_index)
+	{
+		m_video_timer_timeout_ms = fade_in ? gui_timeout_start_ms : 0;
+	}
+}
+
 void qt_video_source::set_active(bool active)
 {
 	if (m_active.exchange(active) == active) return;
@@ -313,12 +323,19 @@ void qt_video_source::start_audio()
 		volume = audio::get_volume();
 	}
 
-	QPropertyAnimation* fade_in = new QPropertyAnimation(audio.output.get(), "volume", audio.output.get());
-	fade_in->setDuration(gui_fade_in_ms);
-	fade_in->setStartValue(0.0);
-	fade_in->setEndValue(std::clamp(volume, 0.0f, 1.0f));
-	fade_in->setEasingCurve(QEasingCurve::InSine);
-	fade_in->start(QAbstractAnimation::DeleteWhenStopped);
+	if (m_fade_in)
+	{
+		QPropertyAnimation* fade_in = new QPropertyAnimation(audio.output.get(), "volume", audio.output.get());
+		fade_in->setDuration(gui_fade_in_ms);
+		fade_in->setStartValue(0.0);
+		fade_in->setEndValue(std::clamp(volume, 0.0f, 1.0f));
+		fade_in->setEasingCurve(QEasingCurve::InSine);
+		fade_in->start(QAbstractAnimation::DeleteWhenStopped);
+	}
+	else
+	{
+		audio.output->setVolume(std::clamp(volume, 0.0f, 1.0f));
+	}
 
 	audio.player->play();
 	audio.source = this;

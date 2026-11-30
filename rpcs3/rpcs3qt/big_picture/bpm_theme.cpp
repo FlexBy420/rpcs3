@@ -6,6 +6,7 @@
 #include "Utilities/File.h"
 
 #include <atomic>
+#include <cmath>
 
 #include <QApplication>
 #include <QAudioSink>
@@ -765,6 +766,30 @@ namespace bpm
 		p.drawText(rect.translated(1.5, 1.5), flags | Qt::TextDontClip, text);
 		p.setPen(color);
 		p.drawText(rect, flags | Qt::TextDontClip, text);
+	}
+
+	void draw_marquee_text(QPainter& p, const QRectF& rect, const QFont& f, const QString& text, const QColor& color, double time, Qt::Alignment align)
+	{
+		const qreal overflow = text_width(p, f, text) - rect.width();
+		p.setFont(f);
+		p.setPen(color);
+
+		if (overflow <= 0.0)
+		{
+			p.drawText(rect, align | Qt::AlignVCenter | Qt::TextDontClip, text);
+			return;
+		}
+
+		constexpr double pause = 1.5;
+		constexpr double speed = 50.0;
+		const double travel = overflow / speed;
+		const double t = std::fmod(std::max(0.0, time), pause * 2 + travel);
+		const qreal offset = t < pause ? 0.0 : t < pause + travel ? (t - pause) * speed : overflow;
+
+		p.save();
+		p.setClipRect(rect, Qt::IntersectClip);
+		p.drawText(QRectF(rect.left() - offset, rect.top(), rect.width() + overflow + 4, rect.height()), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, text);
+		p.restore();
 	}
 
 	qreal text_width(const QPainter& p, const QFont& f, const QString& text)

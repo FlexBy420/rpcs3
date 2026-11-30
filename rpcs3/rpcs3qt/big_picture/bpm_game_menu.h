@@ -35,6 +35,7 @@ namespace bpm
 			std::function<bool()> enabled;    // Disabled entries are greyed out
 			bool danger = false;
 			bool header = false;
+			bool dropdown = false;
 			QImage image{};
 			qreal focus = 0.0;
 		};
@@ -50,6 +51,10 @@ namespace bpm
 		void move(int delta);
 		void show_column(column col);
 		void setting_changed();
+		void save_state();
+		void load_state(u32 save_index, const QString& text);
+		void open_savestates();
+		void open_power_menu();
 
 		std::vector<entry>& entries(column col) { return col == left_column ? m_left : m_right; }
 		bool is_enabled(const entry& e) const { return !e.enabled || e.enabled(); }

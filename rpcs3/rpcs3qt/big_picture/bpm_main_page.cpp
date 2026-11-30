@@ -2,10 +2,12 @@
 #include "bpm_main_page.h"
 #include "bpm_home_page.h"
 #include "bpm_library_page.h"
+#include "bpm_screenshots_page.h"
 #include "bpm_trophies_page.h"
 #include "bpm_window.h"
 
 #include <QCoreApplication>
+#include <QKeyEvent>
 #include <QPainter>
 
 #include <algorithm>
@@ -26,6 +28,39 @@ namespace bpm
 		m_tabs[tab_recent] = std::make_unique<home_page>(win);
 		m_tabs[tab_library] = std::make_unique<library_page>(win);
 		m_tabs[tab_trophies] = std::make_unique<trophies_page>(win);
+		m_tabs[tab_screenshots] = std::make_unique<screenshots_page>(win);
+	}
+
+	void main_page::open_search(const QString& initial_text)
+	{
+		m_window.ask_text({
+			.title = tr_bpm("Search"),
+			.description = tr_bpm("Search the library by title or serial (e.g. BLES01750)."),
+			.text = initial_text,
+			.max_length = 64,
+			.accepted = [this](const QString& text)
+			{
+				const QString query = text.trimmed();
+				m_search_focused = false;
+
+				if (!query.isEmpty())
+				{
+					m_window.push_page(std::make_unique<search_page>(m_window, query));
+				}
+			},
+		});
+	}
+
+	bool main_page::on_key(QKeyEvent* event)
+	{
+		if ((event->key() == Qt::Key_F && event->modifiers().testFlag(Qt::ControlModifier)) || event->key() == Qt::Key_Slash)
+		{
+			play_ui_sound(ui_sound::accept);
+			open_search();
+			return true;
+		}
+
+		return current().on_key(event);
 	}
 
 	void main_page::set_tab(int tab)
@@ -56,6 +91,7 @@ namespace bpm
 	void main_page::update(double dt)
 	{
 		m_tab_anim = approach(m_tab_anim, 1.0, dt, 10.0);
+		m_search_focus = approach(m_search_focus, m_search_focused ? 1.0 : 0.0, dt, 18.0);
 		current().update(dt);
 	}
 
@@ -68,11 +104,45 @@ namespace bpm
 			return;
 		}
 
+		if (m_search_focused)
+		{
+			switch (btn)
+			{
+			case button::down:
+			case button::cancel:
+				m_search_focused = false;
+				play_ui_sound(ui_sound::cursor);
+				break;
+			case button::confirm:
+				if (!is_repeat)
+				{
+					play_ui_sound(ui_sound::accept);
+					open_search();
+				}
+				break;
+			default:
+				break;
+			}
+			return;
+		}
+
+		if (btn == button::up && !is_repeat && current().at_top())
+		{
+			m_search_focused = true;
+			play_ui_sound(ui_sound::cursor);
+			return;
+		}
+
 		current().on_button(btn, is_repeat);
 	}
 
 	std::vector<hint> main_page::hints() const
 	{
+		if (m_search_focused)
+		{
+			return { { button::confirm, tr_bpm("Search") }, { button::cancel, tr_bpm("Back") } };
+		}
+
 		return current().hints();
 	}
 
@@ -88,6 +158,11 @@ namespace bpm
 
 	game_ptr main_page::focused_game() const
 	{
+		if (m_search_focused)
+		{
+			return nullptr;
+		}
+
 		return current().focused_game();
 	}
 
@@ -119,6 +194,7 @@ namespace bpm
 			QT_TRANSLATE_NOOP("bpm", "Recent"),
 			QT_TRANSLATE_NOOP("bpm", "Library"),
 			QT_TRANSLATE_NOOP("bpm", "Trophies"),
+			QT_TRANSLATE_NOOP("bpm", "Screenshots"),
 		};
 
 		p.save();
@@ -144,6 +220,7 @@ namespace bpm
 		const qreal x0 = (size.width() - total) / 2.0;
 
 		draw_panel(p, QRectF(x0 - l1_w - 34, tabs_y - 6, total + l1_w + r1_w + 68, tabs_h + 12), (tabs_h + 12) / 2, 190);
+		paint_search_bar(p, x0 - l1_w - 34);
 
 		draw_button_glyph(p, button::l1, QPointF(x0 - 18 - l1_w / 2, tabs_y + tabs_h / 2), glyph);
 		draw_button_glyph(p, button::r1, QPointF(x0 + total + 18 + r1_w / 2, tabs_y + tabs_h / 2), glyph);
@@ -173,6 +250,64 @@ namespace bpm
 			x += widths[i] + 8;
 		}
 
+		p.restore();
+	}
+
+	void main_page::paint_search_bar(QPainter& p, qreal tabs_left)
+	{
+		qreal left = metrics::margin;
+
+		if (const QImage& logo = m_window.logo(); !logo.isNull())
+		{
+			left += 34.0 * logo.width() / logo.height() + 32;
+		}
+
+		const qreal right = tabs_left - 32;
+
+		if (right - left < tabs_h)
+		{
+			return;
+		}
+
+		const qreal focus = ease_out_cubic(m_search_focus);
+		const qreal full_w = std::min(right - left, 360.0);
+		const QRectF rect(left, tabs_y, tabs_h + (full_w - tabs_h) * focus, tabs_h);
+		const qreal radius = rect.height() / 2;
+
+		p.save();
+		p.setRenderHint(QPainter::Antialiasing, true);
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(0x19, 0x1F, 0x36, static_cast<int>(190 + 50 * focus)));
+		p.drawRoundedRect(rect, radius, radius);
+
+		if (focus > 0.0)
+		{
+			QColor ring = colors::focus;
+			ring.setAlphaF(static_cast<float>(focus));
+			p.setPen(QPen(ring, 3.0));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(rect.adjusted(-1.5, -1.5, 1.5, 1.5), radius + 1.5, radius + 1.5);
+		}
+
+		const QColor icon_color = focus > 0.5 ? colors::text : colors::text_dim;
+		const QPointF c(rect.left() + tabs_h / 2 - 3, rect.center().y() - 3);
+		QPen pen(icon_color, 3.0);
+		pen.setCapStyle(Qt::RoundCap);
+		p.setPen(pen);
+		p.setBrush(Qt::NoBrush);
+		p.drawEllipse(c, 9, 9);
+		p.drawLine(c + QPointF(7, 7), c + QPointF(13, 13));
+
+		if (focus > 0.05)
+		{
+			const QFont font = make_font(20);
+			const QRectF text_rect = rect.adjusted(tabs_h + 6, 0, -20, 0);
+			p.setClipRect(rect, Qt::IntersectClip);
+			p.setOpacity(p.opacity() * focus);
+			p.setFont(font);
+			p.setPen(colors::text);
+			p.drawText(text_rect, Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, font, tr_bpm("Search"), std::max(0.0, text_rect.width())));
+		}
 		p.restore();
 	}
 }

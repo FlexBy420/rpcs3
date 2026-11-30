@@ -1,8 +1,11 @@
 #include "stdafx.h"
 #include "bpm_details_page.h"
 #include "bpm_option_pages.h"
+#include "bpm_screenshots_page.h"
+#include "bpm_trophies_page.h"
 #include "bpm_window.h"
 
+#include "Emu/System.h"
 #include "Emu/system_utils.hpp"
 #include "Emu/savestate_utils.hpp"
 #include "Utilities/File.h"
@@ -11,6 +14,7 @@
 #include <QFontMetricsF>
 #include <QDir>
 #include <QFutureWatcher>
+#include <QImageReader>
 #include <QPainter>
 #include <QPainterPath>
 #include <QtConcurrent>
@@ -33,6 +37,88 @@ namespace bpm
 		build_actions();
 		load_screenshots();
 		load_savestates();
+		load_trophies();
+	}
+
+	void details_page::load_trophies()
+	{
+		if (!init_trophy_vfs())
+		{
+			return;
+		}
+
+		auto* watcher = new QFutureWatcher<trophy_info>(&m_window);
+		QObject::connect(watcher, &QFutureWatcher<trophy_info>::finished, &m_window, [watcher, alive = m_alive, target = m_trophies]()
+		{
+			watcher->deleteLater();
+
+			if (*alive)
+			{
+				*target = watcher->result();
+			}
+		});
+
+		watcher->setFuture(QtConcurrent::run([info = m_game->info, user = Emu.GetUsr()]()
+		{
+			trophy_info result;
+			result.game = load_trophy_game_of(*info, user);
+
+			if (!result.game)
+			{
+				return result;
+			}
+
+			std::vector<const trophy_entry*> unlocked;
+
+			for (const trophy_entry& trophy : result.game->trophies)
+			{
+				if (trophy.unlocked)
+				{
+					unlocked.push_back(&trophy);
+				}
+			}
+
+			std::stable_sort(unlocked.begin(), unlocked.end(), [](const trophy_entry* a, const trophy_entry* b)
+			{
+				if (a->time.isValid() != b->time.isValid()) return a->time.isValid();
+				return a->time > b->time;
+			});
+
+			for (const trophy_entry* trophy : unlocked)
+			{
+				if (result.recent.size() >= 8) break;
+
+				QImage icon(trophy->icon_path);
+				result.recent.push_back({ trophy->name, icon.isNull() ? icon : icon.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation) });
+			}
+
+			return result;
+		}));
+	}
+
+	bool details_page::has_row(usz row) const
+	{
+		switch (row)
+		{
+		case row_actions: return true;
+		case row_savestates: return !m_savestates->empty();
+		case row_trophies: return !!m_trophies->game;
+		case row_screenshots: return std::any_of(m_screenshots->cbegin(), m_screenshots->cend(), [](const screenshot& s) { return !s.thumbnail.isNull(); });
+		default: return false;
+		}
+	}
+
+	void details_page::move_row(int delta)
+	{
+		for (s64 row = static_cast<s64>(m_row) + delta; row >= 0 && row < static_cast<s64>(row_count); row += delta)
+		{
+			if (has_row(static_cast<usz>(row)))
+			{
+				m_row = static_cast<usz>(row);
+				play_ui_sound(ui_sound::cursor);
+				return;
+			}
+		}
 	}
 
 	void details_page::load_savestates()
@@ -50,9 +136,9 @@ namespace bpm
 				m_save_selected = std::min(m_save_selected, m_savestates->empty() ? 0 : m_savestates->size() - 1);
 				m_save_focus.assign(m_savestates->size(), 0.0);
 
-				if (m_savestates->empty())
+				if (m_savestates->empty() && m_row == row_savestates)
 				{
-					m_row = 0;
+					m_row = row_actions;
 				}
 			}
 		});
@@ -129,40 +215,51 @@ namespace bpm
 			m_save_selected = std::min(m_save_selected, m_savestates->empty() ? 0 : m_savestates->size() - 1);
 			m_save_focus.assign(m_savestates->size(), 0.0);
 
-			if (m_savestates->empty())
+			if (m_savestates->empty() && m_row == row_savestates)
 			{
-				m_row = 0;
+				m_row = row_actions;
 			}
 		}, true);
 	}
 
 	void details_page::load_screenshots()
 	{
-		auto* watcher = new QFutureWatcher<std::vector<QImage>>(&m_window);
-		QObject::connect(watcher, &QFutureWatcher<std::vector<QImage>>::finished, &m_window, [watcher, alive = m_alive, shots = m_screenshots]()
+		using result_t = std::vector<screenshot>;
+
+		auto* watcher = new QFutureWatcher<result_t>(&m_window);
+		QObject::connect(watcher, &QFutureWatcher<result_t>::finished, &m_window, [this, watcher, alive = m_alive, shots = m_screenshots]()
 		{
 			watcher->deleteLater();
 
 			if (*alive)
 			{
 				*shots = watcher->result();
+				m_shot_selected = 0;
+				m_shot_focus.assign(shots->size(), 0.0);
 			}
 		});
 
-		watcher->setFuture(QtConcurrent::run([dir = QString::fromStdString(rpcs3::utils::get_screenshots_dir(m_game->info->serial))]()
+		watcher->setFuture(QtConcurrent::run([serial = m_game->info->serial]()
 		{
-			std::vector<QImage> result;
+			result_t result;
 
-			const QFileInfoList files = QDir(dir).entryInfoList({ QStringLiteral("*.png"), QStringLiteral("*.jpg") }, QDir::Files, QDir::Time);
-
-			for (const QFileInfo& file : files)
+			for (const screenshot_file& file : find_screenshots(serial))
 			{
-				if (result.size() >= 6) break;
+				screenshot shot{ file.path, {} };
 
-				if (QImage image(file.absoluteFilePath()); !image.isNull())
+				if (result.size() < 8)
 				{
-					result.push_back(image.scaledToHeight(240, Qt::SmoothTransformation));
+					QImageReader reader(file.path);
+
+					if (const QSize size = reader.size(); size.isValid() && size.height() > 300)
+					{
+						reader.setScaledSize(QSize(std::max(1, size.width() * 300 / size.height()), 300));
+					}
+
+					shot.thumbnail = reader.read();
 				}
+
+				result.push_back(std::move(shot));
 			}
 
 			return result;
@@ -216,21 +313,66 @@ namespace bpm
 
 		for (usz i = 0; i < m_focus.size(); i++)
 		{
-			m_focus[i] = approach(m_focus[i], m_row == 0 && i == m_selected ? 1.0 : 0.0, dt, 20.0);
+			m_focus[i] = approach(m_focus[i], m_row == row_actions && i == m_selected ? 1.0 : 0.0, dt, 20.0);
 		}
 
 		m_save_scroll = approach(m_save_scroll, m_save_scroll_target, dt, 12.0);
+		m_scroll = approach(m_scroll, m_scroll_target, dt, 12.0);
+
+		if (has_row(row_screenshots)) m_shot_fade = approach(m_shot_fade, 1.0, dt, 6.0);
+		if (m_trophies->game) m_trophy_fade = approach(m_trophy_fade, 1.0, dt, 6.0);
 
 		for (usz i = 0; i < m_save_focus.size(); i++)
 		{
-			m_save_focus[i] = approach(m_save_focus[i], m_row == 1 && i == m_save_selected ? 1.0 : 0.0, dt, 20.0);
+			m_save_focus[i] = approach(m_save_focus[i], m_row == row_savestates && i == m_save_selected ? 1.0 : 0.0, dt, 20.0);
+		}
+
+		for (usz i = 0; i < m_shot_focus.size(); i++)
+		{
+			m_shot_focus[i] = approach(m_shot_focus[i], m_row == row_screenshots && i == m_shot_selected ? 1.0 : 0.0, dt, 20.0);
+		}
+
+		for (usz i = 0; i < row_count; i++)
+		{
+			m_row_focus[i] = approach(m_row_focus[i], m_row == i ? 1.0 : 0.0, dt, 20.0);
 		}
 	}
 
 	void details_page::on_button(button btn, bool is_repeat)
 	{
-		if (m_row == 1 && !m_savestates->empty())
+		if (!has_row(m_row))
 		{
+			m_row = row_actions;
+		}
+
+		switch (btn)
+		{
+		case button::up:
+			move_row(-1);
+			return;
+		case button::down:
+			move_row(1);
+			return;
+		case button::square:
+			if (!is_repeat) m_actions[0].run();
+			return;
+		case button::select:
+			if (!is_repeat && !m_window.library().back_cover(m_game).isNull())
+			{
+				m_show_back = !m_show_back;
+				play_ui_sound(ui_sound::cursor);
+			}
+			return;
+		case button::cancel:
+			m_window.pop_page();
+			return;
+		default:
+			break;
+		}
+
+		switch (m_row)
+		{
+		case row_savestates:
 			switch (btn)
 			{
 			case button::left:
@@ -239,20 +381,14 @@ namespace bpm
 					m_save_selected--;
 					play_ui_sound(ui_sound::cursor);
 				}
-				return;
+				break;
 			case button::right:
 				if (m_save_selected + 1 < m_savestates->size())
 				{
 					m_save_selected++;
 					play_ui_sound(ui_sound::cursor);
 				}
-				return;
-			case button::up:
-				m_row = 0;
-				play_ui_sound(ui_sound::cursor);
-				return;
-			case button::down:
-				return;
+				break;
 			case button::confirm:
 				if (!is_repeat && m_save_selected < m_savestates->size())
 				{
@@ -261,22 +397,67 @@ namespace bpm
 					if (!entry.compatible)
 					{
 						m_window.show_message(tr_bpm("Savestate"), tr_bpm("This savestate was created by an incompatible version of RPCS3 and can't be loaded."), true);
-						return;
+						break;
 					}
 
 					m_window.launch_game(m_game, m_save_rect, cfg_mode::custom, entry.path);
 				}
-				return;
+				break;
 			case button::triangle:
 				if (!is_repeat)
 				{
 					play_ui_sound(ui_sound::accept);
 					delete_savestate(m_save_selected);
 				}
-				return;
+				break;
 			default:
 				break;
 			}
+			return;
+		case row_trophies:
+			if (btn == button::confirm && !is_repeat && m_trophies->game)
+			{
+				play_ui_sound(ui_sound::accept);
+				m_window.push_page(std::make_unique<trophy_list_page>(m_window, m_trophies->game));
+			}
+			return;
+		case row_screenshots:
+			switch (btn)
+			{
+			case button::left:
+				if (m_shot_selected > 0)
+				{
+					m_shot_selected--;
+					play_ui_sound(ui_sound::cursor);
+				}
+				break;
+			case button::right:
+				if (m_shot_selected + 1 < m_screenshots->size() && !(*m_screenshots)[m_shot_selected + 1].thumbnail.isNull())
+				{
+					m_shot_selected++;
+					play_ui_sound(ui_sound::cursor);
+				}
+				break;
+			case button::confirm:
+				if (!is_repeat && m_shot_selected < m_screenshots->size())
+				{
+					std::vector<QString> paths;
+
+					for (const screenshot& shot : *m_screenshots)
+					{
+						paths.push_back(shot.path);
+					}
+
+					play_ui_sound(ui_sound::accept);
+					m_window.push_page(make_screenshot_viewer(m_window, std::move(paths), m_shot_selected, m_game->title));
+				}
+				break;
+			default:
+				break;
+			}
+			return;
+		default:
+			break;
 		}
 
 		switch (btn)
@@ -295,29 +476,9 @@ namespace bpm
 				play_ui_sound(ui_sound::cursor);
 			}
 			break;
-		case button::down:
-			if (m_row == 0 && !m_savestates->empty())
-			{
-				m_row = 1;
-				play_ui_sound(ui_sound::cursor);
-			}
-			break;
 		case button::confirm:
 			if (m_selected != 0) play_ui_sound(ui_sound::accept);
 			m_actions[m_selected].run();
-			break;
-		case button::square:
-			m_actions[0].run();
-			break;
-		case button::select:
-			if (!is_repeat && !m_window.library().back_cover(m_game).isNull())
-			{
-				m_show_back = !m_show_back;
-				play_ui_sound(ui_sound::cursor);
-			}
-			break;
-		case button::cancel:
-			m_window.pop_page();
 			break;
 		default:
 			break;
@@ -333,17 +494,27 @@ namespace bpm
 			result.push_back({ button::select, m_show_back ? tr_bpm("Front cover") : tr_bpm("Back cover") });
 		}
 
-		if (m_row == 1 && !m_savestates->empty())
+		switch (has_row(m_row) ? m_row : static_cast<usz>(row_actions))
 		{
+		case row_savestates:
 			result.push_back({ button::triangle, tr_bpm("Delete") });
 			result.push_back({ button::square, tr_bpm("Play") });
 			result.push_back({ button::confirm, tr_bpm("Load") });
-			result.push_back({ button::cancel, tr_bpm("Back") });
-			return result;
+			break;
+		case row_trophies:
+			result.push_back({ button::square, tr_bpm("Play") });
+			result.push_back({ button::confirm, tr_bpm("Trophies") });
+			break;
+		case row_screenshots:
+			result.push_back({ button::square, tr_bpm("Play") });
+			result.push_back({ button::confirm, tr_bpm("View") });
+			break;
+		default:
+			result.push_back({ button::square, tr_bpm("Play") });
+			result.push_back({ button::confirm, tr_bpm("Select") });
+			break;
 		}
 
-		result.push_back({ button::square, tr_bpm("Play") });
-		result.push_back({ button::confirm, tr_bpm("Select") });
 		result.push_back({ button::cancel, tr_bpm("Back") });
 		return result;
 	}
@@ -388,12 +559,15 @@ namespace bpm
 			m_window.draw_game_art(p, m_art_rect, m_game, 0.0, true);
 		}
 
-		// Title and information on the right
 		const qreal x = m_art_rect.right() + 60;
 		const qreal w = size.width() - x - metrics::margin;
+		const qreal view_top = 100.0;
+		const qreal view_bottom = size.height() - metrics::bottom_bar_height - 16.0;
 		qreal y = 130 + slide;
 
 		p.setOpacity(p.opacity() * t);
+		p.setClipRect(QRectF(x - 40, view_top - 20, w + 80, view_bottom - view_top + 36), Qt::IntersectClip);
+		p.translate(0, -m_scroll);
 
 		// Long titles wrap. Measure them the way they are rendered, so nothing below runs into them.
 		const QFont title_font = make_font(54, QFont::Bold);
@@ -474,6 +648,8 @@ namespace bpm
 			y += 80;
 		}
 
+		m_row_top[row_actions] = y;
+
 		{
 			const QFont action_font = make_font(26, QFont::Bold, 1.5);
 			p.setFont(action_font);
@@ -523,48 +699,188 @@ namespace bpm
 				tr_bpm("Last savestate: %0").arg(format_date_time(m_game->savestate_time)), QColor(205, 212, 222));
 		}
 
+		m_row_bottom[row_actions] = y - 40;
+
 		paint_savestates(p, x, y, w);
+		p.save();
+		p.setOpacity(p.opacity() * ease_out_cubic(m_trophy_fade));
+		paint_trophies(p, x, y, w);
+		p.restore();
 
-		// Screenshots
-		if (!m_screenshots->empty())
+		p.save();
+		p.setOpacity(p.opacity() * ease_out_cubic(m_shot_fade));
+		p.translate(0, 16.0 * (1.0 - ease_out_cubic(m_shot_fade)));
+		paint_screenshots(p, x, y, w);
+		p.restore();
+
 		{
-			p.setFont(make_font(20, QFont::Bold, 2.0));
-			draw_text_shadowed(p, QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Screenshots").toUpper(), colors::text);
-			y += 44;
+			qreal target = m_scroll_target;
 
-			const qreal shot_h = 150.0;
-			qreal sx = x;
-
-			for (const QImage& shot : *m_screenshots)
+			if (m_row == row_actions || !has_row(m_row))
 			{
-				const qreal shot_w = shot_h * shot.width() / std::max(1, shot.height());
+				target = 0.0;
+			}
+			else
+			{
+				if (m_row_bottom[m_row] - target > view_bottom) target = m_row_bottom[m_row] - view_bottom;
+				if (m_row_top[m_row] - target < view_top + 20) target = m_row_top[m_row] - view_top - 20;
+			}
 
-				if (sx + shot_w > x + w)
+			m_scroll_target = std::clamp(target, 0.0, std::max(0.0, y - view_bottom));
+		}
+
+		p.restore();
+	}
+
+	void details_page::paint_trophies(QPainter& p, qreal x, qreal& y, qreal w)
+	{
+		const trophy_info& info = *m_trophies;
+
+		if (!info.game)
+		{
+			return;
+		}
+
+		const trophy_game& game = *info.game;
+		const qreal focus = m_row_focus[row_trophies];
+		const int percent = game.total ? static_cast<int>(100 * game.unlocked / game.total) : 0;
+		const qreal icon_size = 72.0;
+		const QRectF panel(x, y, w, 44 + 22 + icon_size + 28);
+
+		m_row_top[row_trophies] = panel.top();
+		m_row_bottom[row_trophies] = panel.bottom();
+
+		draw_button_plate(p, panel, 0.0, button_style::normal, 12.0);
+
+		p.setFont(make_font(20, QFont::Bold, 2.0));
+		draw_text_shadowed(p, QRectF(panel.left() + 20, panel.top() + 12, w - 40, 30), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Trophies").toUpper(), colors::text);
+
+		const QFont count_font = make_font(20, QFont::DemiBold);
+		p.setFont(count_font);
+		draw_text_shadowed(p, QRectF(panel.left() + 20, panel.top() + 12, w - 40, 30), Qt::AlignRight | Qt::AlignVCenter,
+			tr_bpm("%0 of %1  |  %2%").arg(game.unlocked).arg(game.total).arg(percent), QColor(215, 222, 232));
+
+		const QRectF bar(panel.left() + 20, panel.top() + 50, w - 40, 8);
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(255, 255, 255, 40));
+		p.drawRoundedRect(bar, 4, 4);
+		p.setBrush(percent == 100 ? QColor(190, 215, 240) : colors::blueberry);
+		p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * percent / 100.0, bar.height()), 4, 4);
+
+		const qreal icons_y = bar.bottom() + 16;
+
+		if (info.recent.empty())
+		{
+			p.setFont(make_font(20));
+			draw_text_shadowed(p, QRectF(panel.left() + 20, icons_y, w - 40, icon_size), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("No trophies earned yet."), colors::text_dim);
+		}
+		else
+		{
+			qreal ix = panel.left() + 20;
+
+			for (const recent_trophy& trophy : info.recent)
+			{
+				if (ix + icon_size > panel.right() - 20)
 				{
 					break;
 				}
 
-				const QRectF rect(sx, y, shot_w, shot_h);
-				p.setPen(Qt::NoPen);
-				p.setBrush(QColor(0, 0, 0, 120));
-				p.drawRoundedRect(rect.translated(0, 4), 8, 8);
-
+				const QRectF rect(ix, icons_y, icon_size, icon_size);
 				QPainterPath clip;
 				clip.addRoundedRect(rect, 8, 8);
 				p.save();
-				p.setClipPath(clip);
-				p.drawImage(rect, shot);
+				p.setClipPath(clip, Qt::IntersectClip);
+				p.fillRect(rect, QColor(0, 0, 0, 80));
+				if (!trophy.icon.isNull()) p.drawImage(rect, trophy.icon);
 				p.restore();
+				ix += icon_size + 12;
+			}
 
-				p.setPen(QPen(colors::plate_border, 1.5));
-				p.setBrush(Qt::NoBrush);
-				p.drawRoundedRect(rect, 8, 8);
-
-				sx += shot_w + 16;
+			if (const QString& newest = info.recent.front().name; !newest.isEmpty() && ix < panel.right() - 200)
+			{
+				const QFont name_font = make_font(19, QFont::DemiBold);
+				const qreal name_w = panel.right() - 20 - ix - 8;
+				p.setFont(make_font(16, QFont::Bold, 1.0));
+				draw_text_shadowed(p, QRectF(ix + 8, icons_y + 6, name_w, 26), Qt::AlignLeft | Qt::AlignVCenter, tr_bpm("Latest").toUpper(), colors::text_dim);
+				p.setFont(name_font);
+				draw_text_shadowed(p, QRectF(ix + 8, icons_y + 32, name_w, 32), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, name_font, newest, name_w), colors::text);
 			}
 		}
 
-		p.restore();
+		if (focus > 0.0)
+		{
+			QColor ring = colors::focus;
+			ring.setAlphaF(static_cast<float>(focus));
+			p.setPen(QPen(ring, 4.0));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(panel.adjusted(-3, -3, 3, 3), 14, 14);
+		}
+
+		y = panel.bottom() + 36;
+	}
+
+	void details_page::paint_screenshots(QPainter& p, qreal x, qreal& y, qreal w)
+	{
+		if (!has_row(row_screenshots))
+		{
+			return;
+		}
+
+		m_row_top[row_screenshots] = y;
+
+		p.setFont(make_font(20, QFont::Bold, 2.0));
+		draw_text_shadowed(p, QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, (tr_bpm("Screenshots") + QStringLiteral("  |  ") + QString::number(m_screenshots->size())).toUpper(), colors::text);
+		y += 44;
+
+		const qreal shot_h = 150.0;
+		qreal sx = x;
+
+		for (usz i = 0; i < m_screenshots->size(); i++)
+		{
+			const QImage& shot = (*m_screenshots)[i].thumbnail;
+
+			if (shot.isNull())
+			{
+				break;
+			}
+
+			const qreal shot_w = shot_h * shot.width() / std::max(1, shot.height());
+
+			if (sx + shot_w > x + w)
+			{
+				break;
+			}
+
+			const qreal focus = i < m_shot_focus.size() ? m_shot_focus[i] : 0.0;
+			const QRectF rect(sx, y, shot_w, shot_h);
+			p.setPen(Qt::NoPen);
+			p.setBrush(QColor(0, 0, 0, 120));
+			p.drawRoundedRect(rect.translated(0, 4), 8, 8);
+
+			QPainterPath clip;
+			clip.addRoundedRect(rect, 8, 8);
+			p.save();
+			p.setClipPath(clip, Qt::IntersectClip);
+			p.drawImage(rect, shot);
+			p.restore();
+
+			p.setPen(QPen(colors::plate_border, 1.5));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(rect, 8, 8);
+
+			if (focus > 0.0)
+			{
+				QColor ring = colors::focus;
+				ring.setAlphaF(static_cast<float>(focus));
+				p.setPen(QPen(ring, 4.0));
+				p.drawRoundedRect(rect.adjusted(-3, -3, 3, 3), 10, 10);
+			}
+
+			sx += shot_w + 16;
+		}
+
+		y += shot_h + 30;
+		m_row_bottom[row_screenshots] = y - 20;
 	}
 
 	void details_page::paint_savestates(QPainter& p, qreal x, qreal& y, qreal w)
@@ -573,6 +889,8 @@ namespace bpm
 		{
 			return;
 		}
+
+		m_row_top[row_savestates] = y;
 
 		p.setFont(make_font(20, QFont::Bold, 2.0));
 		draw_text_shadowed(p, QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, (tr_bpm("Savestates") + QStringLiteral("  |  ") + QString::number(m_savestates->size())).toUpper(), colors::text);
@@ -614,7 +932,7 @@ namespace bpm
 
 			if (i == m_save_selected)
 			{
-				m_save_rect = rect;
+				m_save_rect = rect.translated(0, -m_scroll);
 			}
 
 			p.save();
@@ -682,5 +1000,6 @@ namespace bpm
 
 		p.restore();
 		y += card_h + 40;
+		m_row_bottom[row_savestates] = y - 26;
 	}
 }

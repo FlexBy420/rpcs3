@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "bpm_window.h"
 #include "bpm_game_menu.h"
+#include "bpm_dialog.h"
 #include "bpm_main_page.h"
 #include "bpm_input.h"
 #include "bpm_option_pages.h"
@@ -35,8 +36,14 @@
 #include <QMediaPlayer>
 #include <QPainterPath>
 #include <QPainter>
+#include <QProcess>
 #include <QScreen>
+#include <QTimer>
 #include <QWindow>
+
+#ifdef _WIN32
+#include <Windows.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +67,8 @@ namespace bpm
 		s_handles_home_menu = value;
 		g_frontend_big_picture_game = value;
 	}
+
+	static bool run_system_power_command(window::power_action action);
 
 	bool window::handles_home_menu()
 	{
@@ -111,17 +120,7 @@ namespace bpm
 			}
 		});
 
-		m_menu_items =
-		{
-			{ tr("Home"), QStringLiteral("home.png"), [this]() { close_menu(); show_tab(main_page::tab_recent); } },
-			{ tr("Library"), QStringLiteral("gamepad-solid.png"), [this]() { close_menu(); show_tab(main_page::tab_library); } },
-			{ tr("Trophies"), QStringLiteral("trophy-solid.png"), [this]() { close_menu(); show_tab(main_page::tab_trophies); } },
-			{ tr("RPCN"), QStringLiteral(":/Icons/rpcn.png"), [this]() { close_menu(); pop_to_root(); push_page(make_rpcn_page(*this)); } },
-			{ tr("Settings"), QStringLiteral("settings.png"), [this]() { close_menu(); pop_to_root(); push_page(make_settings_hub_page(*this, nullptr)); } },
-			{ tr("User Accounts"), QStringLiteral("user-group-solid.png"), [this]() { close_menu(); pop_to_root(); push_page(make_users_page(*this)); }, true },
-			{ tr("Exit Big Picture Mode"), QStringLiteral("circle-left-solid.png"), [this]() { exit_big_picture(false); } },
-			{ tr("Quit RPCS3"), QStringLiteral("power-off-solid.png"), [this]() { exit_big_picture(true); } },
-		};
+		build_menu();
 
 		connect(this, &window::user_changed, this, [this]()
 		{
@@ -138,6 +137,37 @@ namespace bpm
 		m_timer.setTimerType(Qt::PreciseTimer);
 		m_timer.setInterval(1000 / 60);
 		connect(&m_timer, &QTimer::timeout, this, &window::tick);
+	}
+
+	void window::build_menu()
+	{
+		m_menu_items =
+		{
+			{ tr("Home"), QStringLiteral("home.png"), [this]() { close_menu(); show_tab(main_page::tab_recent); } },
+			{ tr("Library"), QStringLiteral("gamepad-solid.png"), [this]() { close_menu(); show_tab(main_page::tab_library); } },
+			{ tr("Trophies"), QStringLiteral("trophy-solid.png"), [this]() { close_menu(); show_tab(main_page::tab_trophies); } },
+			{ tr("Screenshots"), QStringLiteral("screenshot.png"), [this]() { close_menu(); show_tab(main_page::tab_screenshots); } },
+			{ tr("RPCN"), QStringLiteral(":/Icons/rpcn.png"), [this]() { close_menu(); pop_to_root(); push_page(make_rpcn_page(*this)); } },
+			{ tr("Gamepads"), QStringLiteral("gamepad-solid.png"), [this]() { close_menu(); pop_to_root(); open_pad_settings(nullptr); } },
+			{ tr("Settings"), QStringLiteral("settings.png"), [this]() { close_menu(); pop_to_root(); push_page(make_settings_hub_page(*this, nullptr)); } },
+			{ tr("User Accounts"), QStringLiteral("user-group-solid.png"), [this]() { close_menu(); pop_to_root(); push_page(make_users_page(*this)); }, true },
+			{ tr("Power"), QStringLiteral("power-off-solid.png"), [this]() { close_menu(); open_power_menu(); } },
+		};
+	}
+
+	void window::changeEvent(QEvent* event)
+	{
+		if (event->type() == QEvent::LanguageChange)
+		{
+			build_menu();
+
+			for (const auto& p : m_pages)
+			{
+				p->on_refresh();
+			}
+		}
+
+		QWidget::changeEvent(event);
 	}
 
 	window::~window()
@@ -165,6 +195,7 @@ namespace bpm
 
 		m_play_movies = m_gui_settings->GetValue(settings::play_movies).toBool();
 		m_play_music = m_gui_settings->GetValue(settings::play_music).toBool();
+		m_media_fade_in = m_gui_settings->GetValue(settings::media_fade_in).toBool();
 		set_ui_sounds_enabled(m_gui_settings->GetValue(settings::ui_sounds).toBool());
 		m_ui_scale = std::clamp(m_gui_settings->GetValue(settings::ui_scale).toInt(), settings::ui_scale_min, settings::ui_scale_max) / 100.0;
 		set_date_time_format(
@@ -242,6 +273,30 @@ namespace bpm
 		{
 			create();
 		}
+
+#ifdef __APPLE__
+		if (!isVisible() || !isFullScreen())
+		{
+			if (screen)
+			{
+				windowHandle()->setScreen(screen);
+				setGeometry(screen->availableGeometry());
+			}
+
+			showNormal();
+			raise();
+			activateWindow();
+
+			QTimer::singleShot(0, this, [this]()
+			{
+				if (isVisible() && !isFullScreen())
+				{
+					showFullScreen();
+				}
+			});
+			return;
+		}
+#endif
 
 		if (screen)
 		{
@@ -565,6 +620,7 @@ namespace bpm
 		gui_log.warning("Big Picture Mode: the game is still running, returning to its home menu");
 
 		m_quit_after_game = false;
+		m_power_after_game.reset();
 		m_relaunching = false;
 		m_closing_game = false;
 		m_loading_text.clear();
@@ -789,10 +845,57 @@ namespace bpm
 			return;
 		}
 
+		bool power_failed = false;
+
+		if (const std::optional<power_action> action = std::exchange(m_power_after_game, std::nullopt))
+		{
+			if (run_system_power_command(*action))
+			{
+				if (*action != power_action::sleep)
+				{
+					gui_log.notice("Big Picture Mode: game stopped, quitting RPCS3 for the system power request");
+					m_exit_quits = true;
+					Q_EMIT request_quit();
+					return;
+				}
+			}
+			else
+			{
+				power_failed = true;
+			}
+		}
+
 		gui_log.notice("Big Picture Mode: game stopped, returning to Big Picture Mode");
 
 		m_library->refresh_stats();
 		open(false);
+
+		if (power_failed)
+		{
+			show_message(tr("Power"), tr("The system didn't accept the request."), true);
+		}
+	}
+
+	void window::power_from_game(power_action action, bool savestate)
+	{
+		if (m_state != state::game_menu)
+		{
+			return;
+		}
+
+		gui_log.notice("Big Picture Mode: system power request from the home menu (action=%d, savestate=%d)", static_cast<int>(action), savestate);
+
+		if (action == power_action::sleep && !savestate)
+		{
+			if (!run_system_power_command(action))
+			{
+				show_message(tr("Power"), tr("The system didn't accept the request."), true);
+			}
+			return;
+		}
+
+		exit_game(savestate);
+		m_power_after_game = action;
 	}
 
 	void window::launch_game(const game_ptr& game, const QRectF& from, cfg_mode mode, const std::string& savestate)
@@ -1056,7 +1159,10 @@ namespace bpm
 		m_time += dt;
 		m_state_time += dt;
 
-		m_closed_pages.clear();
+		if (m_button_depth == 0)
+		{
+			m_closed_pages.clear();
+		}
 
 		update_bridged_dialogs();
 
@@ -1137,7 +1243,15 @@ namespace bpm
 
 				set_handles_game(true);
 
+				if (!m_launch_savestate.empty())
+				{
+					m_loading_text = tr("Loading savestate of %0").arg(m_launch_game->title);
+					m_boot_blocking = true;
+					repaint();
+				}
+
 				Q_EMIT request_boot(m_launch_game->info, m_launch_mode, m_launch_savestate);
+				m_boot_blocking = false;
 
 				if (m_state == state::booting && Emu.IsStopped(true))
 				{
@@ -1322,7 +1436,10 @@ namespace bpm
 	{
 		page* p = base_page();
 
-		if (m_state != state::main || m_menu_open || !p || !isActiveWindow() || current_page() != p)
+		// The window itself may not get the focus back after a game window closed, so check the whole application
+		const bool in_foreground = QGuiApplication::applicationState() == Qt::ApplicationActive && isVisible() && !isMinimized();
+
+		if (m_state != state::main || m_menu_open || !p || !in_foreground || current_page() != p)
 		{
 			m_movie.stop();
 			m_movie_candidate.reset();
@@ -1334,18 +1451,18 @@ namespace bpm
 		if (game != m_movie_candidate)
 		{
 			m_movie_candidate = game;
-			m_movie_delay = 0.3;
+			m_movie_delay = m_media_fade_in ? 0.3 : 0.4;
 			m_movie.stop();
 		}
 
 		m_movie_delay -= dt;
 
-		if (m_movie_delay > 0.0 || m_state_time < 0.6)
+		if (m_movie_delay > 0.0 || m_state_time < (m_media_fade_in ? 0.6 : 0.2))
 		{
 			return;
 		}
 
-		m_movie.play(game, m_play_movies, m_play_music);
+		m_movie.play(game, m_play_movies, m_play_music, m_media_fade_in);
 	}
 
 	void window::update_backdrop()
@@ -1369,6 +1486,13 @@ namespace bpm
 
 	void window::on_button(button btn, bool is_repeat)
 	{
+		struct depth_guard
+		{
+			u32& depth;
+			explicit depth_guard(u32& d) : depth(d) { depth++; }
+			~depth_guard() { depth--; }
+		} guard(m_button_depth);
+
 		// Dialogs of the rest of RPCS3 can be answered in any state
 		if (page* p = current_page(); p && p->is_system_dialog() && m_state != state::main && m_state != state::game_menu)
 		{
@@ -1605,11 +1729,147 @@ namespace bpm
 		}
 	}
 
+	// Asks the OS to shut down, restart or suspend the computer
+	static bool run_system_power_command(window::power_action action)
+	{
+		const auto start = [](const QString& program, const QStringList& args)
+		{
+			const bool ok = QProcess::startDetached(program, args);
+			gui_log.notice("Big Picture Mode: running '%s %s' (ok=%d)", program, args.join(' '), ok);
+			return ok;
+		};
+
+#if defined(_WIN32)
+		switch (action)
+		{
+		case window::power_action::shutdown: return start("shutdown", { "/s", "/t", "0" });
+		case window::power_action::restart: return start("shutdown", { "/r", "/t", "0" });
+		case window::power_action::sleep:
+		{
+			using suspend_fn = BOOLEAN(WINAPI*)(BOOLEAN, BOOLEAN, BOOLEAN);
+			HMODULE lib = LoadLibraryW(L"powrprof.dll");
+			const auto suspend = lib ? reinterpret_cast<suspend_fn>(GetProcAddress(lib, "SetSuspendState")) : nullptr;
+			const bool ok = suspend && suspend(FALSE, FALSE, FALSE);
+			gui_log.notice("Big Picture Mode: SetSuspendState (ok=%d)", ok);
+			if (lib) FreeLibrary(lib);
+			return ok;
+		}
+		}
+#elif defined(__APPLE__)
+		switch (action)
+		{
+		case window::power_action::shutdown: return start("osascript", { "-e", "tell application \"System Events\" to shut down" });
+		case window::power_action::restart: return start("osascript", { "-e", "tell application \"System Events\" to restart" });
+		case window::power_action::sleep: return start("pmset", { "sleepnow" });
+		}
+#else
+		switch (action)
+		{
+		case window::power_action::shutdown: return start("systemctl", { "poweroff" }) || start("loginctl", { "poweroff" });
+		case window::power_action::restart: return start("systemctl", { "reboot" }) || start("loginctl", { "reboot" });
+		case window::power_action::sleep: return start("systemctl", { "suspend" }) || start("loginctl", { "suspend" });
+		}
+#endif
+		return false;
+	}
+
+	void window::system_power(power_action action)
+	{
+		const auto run = [this, action]()
+		{
+			if (!run_system_power_command(action))
+			{
+				show_message(tr("Power"), tr("The system didn't accept the request."), true);
+				return;
+			}
+
+			// Close RPCS3 properly before the system goes down
+			if (action != power_action::sleep)
+			{
+				exit_big_picture(true);
+			}
+		};
+
+		if (action == power_action::sleep)
+		{
+			run();
+			return;
+		}
+
+		const bool shutdown = action == power_action::shutdown;
+		ask(shutdown ? tr("Shut Down") : tr("Restart"),
+			shutdown ? tr("Quit RPCS3 and shut down the computer?") : tr("Quit RPCS3 and restart the computer?"),
+			shutdown ? tr("Shut Down") : tr("Restart"), run, true);
+	}
+
+	void window::open_power_menu()
+	{
+		struct action
+		{
+			QString text;
+			std::function<void()> run;
+		};
+
+		const std::vector<action> actions =
+		{
+			{ tr("Shut Down"), [this]() { system_power(power_action::shutdown); } },
+			{ tr("Sleep"), [this]() { system_power(power_action::sleep); } },
+			{ tr("Restart"), [this]() { system_power(power_action::restart); } },
+			{ tr("Quit RPCS3"), [this]() { exit_big_picture(true); } },
+			{ tr("Exit Big Picture Mode"), [this]() { exit_big_picture(false); } },
+			{ tr("Minimize RPCS3"), [this]() { showMinimized(); } },
+			{ tr("Cancel"), nullptr },
+		};
+
+		std::vector<QString> texts;
+		for (const action& a : actions)
+		{
+			texts.push_back(a.text);
+		}
+
+		push_page(std::make_unique<choice_dialog>(*this, tr("Power"), std::move(texts), -1, [actions](int index)
+		{
+			if (index >= 0 && static_cast<usz>(index) < actions.size() && actions[index].run)
+			{
+				actions[index].run();
+			}
+		}));
+	}
+
 	void window::exit_big_picture(bool quit)
 	{
 		m_menu_open = false;
 		m_exit_quits = quit;
 		set_state(state::exiting);
+	}
+
+	QPixmap window::movie_frame(const game_ptr& game, const QPixmap& base) const
+	{
+		QPixmap frame = m_movie.frame(game);
+
+		if (frame.isNull())
+		{
+			return {};
+		}
+
+		const qreal opacity = m_movie.frame_opacity();
+
+		if (opacity >= 1.0 || base.isNull())
+		{
+			return frame;
+		}
+
+		QPixmap blended(frame.size());
+		blended.fill(Qt::transparent);
+
+		QPainter bp(&blended);
+		bp.setRenderHint(QPainter::SmoothPixmapTransform, true);
+		bp.drawPixmap(blended.rect(), base);
+		bp.setOpacity(opacity);
+		bp.drawPixmap(0, 0, frame);
+		bp.end();
+
+		return blended;
 	}
 
 	void window::draw_game_icon(QPainter& p, const QRectF& rect, const game_ptr& game, bool allow_movie)
@@ -1618,7 +1878,7 @@ namespace bpm
 
 		if (allow_movie)
 		{
-			if (QPixmap frame = m_movie.frame(game); !frame.isNull())
+			if (QPixmap frame = movie_frame(game, icon); !frame.isNull())
 			{
 				icon = std::move(frame);
 			}
@@ -1644,7 +1904,7 @@ namespace bpm
 
 		if (allow_movie && mode == art_mode::icons)
 		{
-			if (QPixmap frame = m_movie.frame(game); !frame.isNull())
+			if (QPixmap frame = movie_frame(game, art); !frame.isNull())
 			{
 				art = std::move(frame);
 			}
@@ -2093,13 +2353,16 @@ namespace bpm
 
 		p.setOpacity(fade);
 
-		// Spinner
 		const QPointF center(size.width() / 2, art.bottom() + 90);
 		p.setRenderHint(QPainter::Antialiasing, true);
-		QPen pen(QColor(255, 255, 255, 220), 5.0);
-		pen.setCapStyle(Qt::RoundCap);
-		p.setPen(pen);
-		p.drawArc(QRectF(center.x() - 22, center.y() - 22, 44, 44), static_cast<int>(-m_time * 360.0 * 16.0), 100 * 16);
+
+		if (!m_boot_blocking)
+		{
+			QPen pen(QColor(255, 255, 255, 220), 5.0);
+			pen.setCapStyle(Qt::RoundCap);
+			p.setPen(pen);
+			p.drawArc(QRectF(center.x() - 22, center.y() - 22, 44, 44), static_cast<int>(-m_time * 360.0 * 16.0), 100 * 16);
+		}
 
 		p.setFont(make_font(26, QFont::DemiBold, 1.5));
 		const QString title = m_state == state::compiling

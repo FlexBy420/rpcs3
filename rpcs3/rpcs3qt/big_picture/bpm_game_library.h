@@ -21,12 +21,18 @@ class persistent_settings;
 
 namespace bpm
 {
-	enum class game_kind
+	enum class game_category
 	{
-		disc,    // DG
-		digital, // HG
-		classic, // PS1/PS2/PSP classics, minis
+		hdd,
+		disc,
+		ps1,
+		ps2,
+		psp,
+		home,
+		media,
+		os,
 		other,
+		count
 	};
 
 	// User provided artwork in <data>/covers/<SERIAL>/<name>.png|jpg|jpeg|webp
@@ -44,7 +50,8 @@ namespace bpm
 		game_info info;
 		QString title;
 		QString serial;
-		game_kind kind = game_kind::other;
+		game_category category = game_category::other;
+		bool hidden = false;
 		quint64 playtime_ms = 0;
 		QDateTime last_played; // Invalid if never played
 
@@ -80,6 +87,12 @@ namespace bpm
 		bool is_loading() const { return m_loading; }
 		const std::vector<game_ptr>& recent() const { return m_recent; }
 		const std::vector<game_ptr>& all() const { return m_all; }
+		const std::vector<game_ptr>& hidden() const { return m_hidden; }
+
+		void set_hidden(const game_ptr& game, bool hidden);
+
+		static QString category_name(game_category category);
+		static QString category_id(game_category category);
 
 		game_ptr latest_savestate() const;
 		game_ptr find(const std::string& path) const;
@@ -133,6 +146,7 @@ namespace bpm
 		std::shared_ptr<persistent_settings> m_persistent_settings;
 
 		std::vector<game_ptr> m_all;
+		std::vector<game_ptr> m_hidden;
 		std::vector<game_ptr> m_recent;
 		bool m_loading = true;
 

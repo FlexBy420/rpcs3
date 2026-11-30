@@ -66,7 +66,7 @@ bool uncompressed_serialization_file_handler::handle_file_op(utils::serial& ar, 
 		// Discard loaded data until pos if profitable
 		const usz limit = ar.data_offset + ar.data.size();
 
-		if (ar.pos > ar.data_offset && ar.pos < limit)
+		if (ar.pos >= ar.data_offset && ar.pos < limit)
 		{
 			const usz may_discard_bytes = ar.pos - ar.data_offset;
 			const usz moved_byte_count_on_discard = limit - ar.pos;
@@ -359,7 +359,7 @@ bool compressed_serialization_file_handler::handle_file_op(utils::serial& ar, us
 		// Discard loaded data until pos if profitable
 		const usz limit = ar.data_offset + ar.data.size();
 
-		if (ar.pos > ar.data_offset && ar.pos < limit)
+		if (ar.pos >= ar.data_offset && ar.pos < limit)
 		{
 			const usz may_discard_bytes = ar.pos - ar.data_offset;
 			const usz moved_byte_count_on_discard = limit - ar.pos;
@@ -916,7 +916,7 @@ bool compressed_zstd_serialization_file_handler::handle_file_op(utils::serial& a
 		// Discard loaded data until pos if profitable
 		const usz limit = ar.data_offset + ar.data.size();
 
-		if (ar.pos > ar.data_offset && ar.pos < limit)
+		if (ar.pos >= ar.data_offset && ar.pos < limit)
 		{
 			const usz may_discard_bytes = ar.pos - ar.data_offset;
 			const usz moved_byte_count_on_discard = limit - ar.pos;

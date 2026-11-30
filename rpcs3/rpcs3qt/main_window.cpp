@@ -2134,6 +2134,10 @@ void main_window::OpenBigPicture(bool play_intro)
 			Q_EMIT NotifyEmuSettingsChange();
 			m_log_frame->LoadSettings();
 		});
+		connect(m_big_picture, &bpm::window::request_language_change, this, [this](const QString& code)
+		{
+			Q_EMIT RequestLanguageChange(code);
+		});
 		connect(m_big_picture, &bpm::window::request_exit, this, &main_window::CloseBigPicture);
 		connect(m_big_picture, &bpm::window::request_update_check, this, [this]()
 		{
@@ -2246,26 +2250,66 @@ void main_window::CloseBigPicture()
 		return;
 	}
 
-	m_big_picture->hide();
-	m_big_picture->deleteLater();
-	m_big_picture = nullptr;
+	bpm::window* big_picture = std::exchange(m_big_picture, nullptr);
 
 	m_game_list_frame->SetShowProgressDialog(true);
 
 	update_gui_pad_thread();
 
-	if (std::exchange(m_fullscreen_before_big_picture, false))
+	const auto finish = [this, big_picture]()
 	{
-		showFullScreen();
-		ui->toolbar_fullscreen->setIcon(m_icon_fullscreen_off);
-	}
-	else
-	{
-		show();
-	}
+		big_picture->hide();
+		big_picture->deleteLater();
 
-	raise();
-	activateWindow();
+		if (std::exchange(m_fullscreen_before_big_picture, false))
+		{
+			showFullScreen();
+			ui->toolbar_fullscreen->setIcon(m_icon_fullscreen_off);
+		}
+		else
+		{
+			show();
+		}
+
+		raise();
+		activateWindow();
+	};
+
+#ifdef __APPLE__
+	if (QWindow* handle = big_picture->windowHandle(); handle && big_picture->isVisible() && big_picture->isFullScreen())
+	{
+		auto done = std::make_shared<bool>(false);
+		auto connection = std::make_shared<QMetaObject::Connection>();
+
+		const auto finish_once = [done, connection, finish]()
+		{
+			if (std::exchange(*done, true))
+			{
+				return;
+			}
+
+			QObject::disconnect(*connection);
+			finish();
+		};
+
+		*connection = connect(handle, &QWindow::windowStateChanged, this, [finish_once](Qt::WindowState state)
+		{
+			if (state != Qt::WindowFullScreen)
+			{
+				// Give the exit animation a moment to settle before the window goes away
+				QTimer::singleShot(100, finish_once);
+			}
+		});
+
+		// Don't get stuck if macOS never reports the state change
+		QTimer::singleShot(3000, this, finish_once);
+
+		big_picture->showNormal();
+		return;
+	}
+#endif
+
+	finish();
 }
 
 void main_window::OnEmuReady()

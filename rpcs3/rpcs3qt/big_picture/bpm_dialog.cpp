@@ -58,14 +58,15 @@ namespace bpm
 
 		// The dialog is gone before the action runs. The action may open new pages.
 		const std::function<void()> action = m_buttons[index].action;
-		m_window.pop_page();
+		window& win = m_window;
+		win.pop_page();
 
 		if (action)
 		{
 			action();
 		}
 
-		m_window.refresh_current_page();
+		win.refresh_current_page();
 	}
 
 	void message_dialog::on_button(button btn, bool /*is_repeat*/)
@@ -260,9 +261,10 @@ namespace bpm
 			play_ui_sound(ui_sound::accept);
 			const auto chosen = m_chosen;
 			const int index = m_selected;
-			m_window.pop_page();
+			window& win = m_window;
+			win.pop_page();
 			if (chosen) chosen(index);
-			m_window.refresh_current_page();
+			win.refresh_current_page();
 			break;
 		}
 		case button::cancel:

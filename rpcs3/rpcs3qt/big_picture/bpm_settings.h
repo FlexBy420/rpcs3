@@ -28,12 +28,15 @@ namespace bpm
 		inline const gui_save play_intro     = gui_save(section, "playIntro",      true);
 		inline const gui_save play_movies    = gui_save(section, "playMovies",     true);
 		inline const gui_save play_music     = gui_save(section, "playMusic",      true);
+		inline const gui_save media_fade_in  = gui_save(section, "mediaFadeIn",    true);
 		inline const gui_save ui_sounds      = gui_save(section, "uiSounds",       true);
 		inline const gui_save precompile     = gui_save(section, "precompileBeforeLaunch", true);
 		inline const gui_save embed_game     = gui_save(section, "embedGame",      true);
 		inline const gui_save library_filter = gui_save(section, "libraryFilter",  QString());
+		inline const gui_save library_hidden_categories = gui_save(section, "libraryHiddenCategories", QStringList());
 		inline const gui_save library_sort   = gui_save(section, "librarySort",    0);
 		inline const gui_save library_layout = gui_save(section, "libraryLayout",  static_cast<int>(library_layout::grid));
+		inline const gui_save screenshots_sort = gui_save(section, "screenshotsSort", 0);
 		inline const gui_save collections    = gui_save(section, "collections",    QString()); // JSON: { "name": ["SERIAL", ...] }
 
 		// Scale of the interface in percent

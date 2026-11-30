@@ -876,7 +876,7 @@ namespace gui
 			iso_metadata_cache_entry cache_entry{};
 			const std::string cache_key = game_dir.empty() ? archive_path : archive_path + "//" + game_dir;
 
-			if (!is_raw_device && iso_cache::load(archive_path, cache_key, cache_entry) && !cache_entry.icon_data.empty())
+			if (!is_raw_device && iso_cache::load(archive_path, cache_key, cache_entry) && !cache_entry.icon_data.empty() && (cache_entry.icon_path == icon_path || icon_path.ends_with("ICON0.PNG")))
 			{
 				const QByteArray data(reinterpret_cast<const char*>(cache_entry.icon_data.data()),
 				                      static_cast<qsizetype>(cache_entry.icon_data.size()));

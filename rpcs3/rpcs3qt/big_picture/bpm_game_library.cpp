@@ -7,6 +7,7 @@
 #include "rpcs3qt/persistent_settings.h"
 #include "rpcs3qt/qt_utils.h"
 #include "rpcs3qt/localized.h"
+#include "rpcs3qt/category.h"
 #include "Emu/system_utils.hpp"
 #include "Emu/savestate_utils.hpp"
 #include "Utilities/File.h"
@@ -35,12 +36,57 @@ namespace bpm
 	static constexpr qreal cover_3d_aspect = 760.0 / 1000.0;
 	static constexpr qreal icon_aspect = 320.0 / 176.0;
 
-	static game_kind get_game_kind(const std::string& category)
+	static game_category get_game_category(const std::string& category)
 	{
-		if (category == "DG") return game_kind::disc;
-		if (category == "HG") return game_kind::digital;
-		if (category == "1P" || category == "2P" || category == "PP" || category == "PE" || category == "MN" || category == "2G" || category == "2D") return game_kind::classic;
-		return game_kind::other;
+		const QString cat = QString::fromStdString(category);
+
+		if (cat == cat::cat_hdd_game) return game_category::hdd;
+		if (cat == cat::cat_disc_game) return game_category::disc;
+		if (cat == cat::cat_ps1_game) return game_category::ps1;
+		if (cat::ps2_games.contains(cat)) return game_category::ps2;
+		if (cat::psp_games.contains(cat)) return game_category::psp;
+		if (cat == cat::cat_home) return game_category::home;
+		if (cat::media.contains(cat)) return game_category::media;
+		if (cat::os.contains(cat)) return game_category::os;
+		return game_category::other;
+	}
+
+	QString game_library::category_name(game_category category)
+	{
+		switch (category)
+		{
+		case game_category::hdd: return QCoreApplication::translate("bpm", "HDD Games");
+		case game_category::disc: return QCoreApplication::translate("bpm", "Disc Games");
+		case game_category::ps1: return QCoreApplication::translate("bpm", "PS1 Games");
+		case game_category::ps2: return QCoreApplication::translate("bpm", "PS2 Games");
+		case game_category::psp: return QCoreApplication::translate("bpm", "PSP Games");
+		case game_category::home: return QCoreApplication::translate("bpm", "Home");
+		case game_category::media: return QCoreApplication::translate("bpm", "Audio/Video");
+		case game_category::os: return QCoreApplication::translate("bpm", "Operating System");
+		case game_category::other:
+		case game_category::count: break;
+		}
+
+		return QCoreApplication::translate("bpm", "Other");
+	}
+
+	QString game_library::category_id(game_category category)
+	{
+		switch (category)
+		{
+		case game_category::hdd: return QStringLiteral("hdd");
+		case game_category::disc: return QStringLiteral("disc");
+		case game_category::ps1: return QStringLiteral("ps1");
+		case game_category::ps2: return QStringLiteral("ps2");
+		case game_category::psp: return QStringLiteral("psp");
+		case game_category::home: return QStringLiteral("home");
+		case game_category::media: return QStringLiteral("media");
+		case game_category::os: return QStringLiteral("os");
+		case game_category::other:
+		case game_category::count: break;
+		}
+
+		return QStringLiteral("other");
 	}
 
 	std::string game_library::user_cover_dir()
@@ -386,6 +432,7 @@ namespace bpm
 	{
 		m_generation++;
 		m_all.clear();
+		m_hidden.clear();
 		m_recent.clear();
 		m_backgrounds.clear();
 		m_background_lru.clear();
@@ -403,15 +450,11 @@ namespace bpm
 
 			const QString serial = QString::fromStdString(info->serial);
 
-			if (hidden.contains(serial))
-			{
-				continue;
-			}
-
 			auto entry = std::make_shared<game_entry>();
 			entry->info = info;
 			entry->serial = serial;
-			entry->kind = get_game_kind(info->category);
+			entry->category = get_game_category(info->category);
+			entry->hidden = hidden.contains(serial);
 
 			if (const auto it = titles.find(serial); it != titles.cend() && !it->second.isEmpty())
 			{
@@ -422,12 +465,37 @@ namespace bpm
 				entry->title = QString::fromStdString(info->name.empty() ? info->serial : info->name).simplified();
 			}
 
-			m_all.push_back(std::move(entry));
+			(entry->hidden ? m_hidden : m_all).push_back(std::move(entry));
 		}
+
+		std::sort(m_hidden.begin(), m_hidden.end(), [](const game_ptr& a, const game_ptr& b) { return a->title.compare(b->title, Qt::CaseInsensitive) < 0; });
 
 		m_loading = !m_game_list->IsInitialRefreshDone();
 
 		refresh_stats();
+	}
+
+	void game_library::set_hidden(const game_ptr& game, bool hidden)
+	{
+		if (!game || game->serial.isEmpty())
+		{
+			return;
+		}
+
+		QSet<QString>& list = m_game_list->hidden_list();
+
+		if (hidden)
+		{
+			list.insert(game->serial);
+		}
+		else
+		{
+			list.remove(game->serial);
+		}
+
+		m_gui_settings->SetValue(gui::gl_hidden_list, QStringList(list.values()));
+		m_game_list->Refresh();
+		reload();
 	}
 
 	void game_library::refresh_stats()

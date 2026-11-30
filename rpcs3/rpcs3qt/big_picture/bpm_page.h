@@ -42,6 +42,7 @@ namespace bpm
 		virtual bool grabs_all_buttons() const { return false; }
 		virtual bool is_system_dialog() const { return false; }
 		virtual bool is_overlay() const { return false; }
+		virtual bool at_top() const { return false; }
 
 		virtual std::vector<hint> hints() const { return {}; }
 		virtual QPixmap backdrop() const { return {}; }

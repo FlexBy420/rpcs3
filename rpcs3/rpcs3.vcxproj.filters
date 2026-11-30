@@ -462,6 +462,9 @@
     <ClCompile Include="rpcs3qt\big_picture\bpm_rpcn.cpp">
       <Filter>Gui\big picture</Filter>
     </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_screenshots_page.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
     <ClCompile Include="rpcs3qt\big_picture\bpm_trophies_page.cpp">
       <Filter>Gui\big picture</Filter>
     </ClCompile>
@@ -1668,6 +1671,9 @@
       <Filter>Gui\big picture</Filter>
     </ClInclude>
     <ClInclude Include="rpcs3qt\big_picture\bpm_rpcn.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_screenshots_page.h">
       <Filter>Gui\big picture</Filter>
     </ClInclude>
     <ClInclude Include="rpcs3qt\big_picture\bpm_trophies_page.h">

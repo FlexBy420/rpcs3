@@ -255,6 +255,9 @@ namespace bpm
 				if (m_desc_max_scroll > 0.0)
 				{
 					m_desc_scroll_target = std::clamp(m_desc_scroll_target + (btn == button::r2 ? 90.0 : -90.0), 0.0, m_desc_max_scroll);
+
+					// Manual scrolling pauses the automatic one for a while
+					m_desc_auto_time = -4.0;
 					return;
 				}
 				break;
@@ -380,6 +383,40 @@ namespace bpm
 		{
 			m_desc_item = m_selected;
 			m_desc_scroll = m_desc_scroll_target = 0.0;
+			m_desc_auto_time = 0.0;
+		}
+
+		if (m_desc_max_scroll > 0.0)
+		{
+			constexpr double start_delay = 1.5;
+			constexpr double end_delay = 2.5;
+			constexpr double speed = 28.0; // Pixels per second
+
+			m_desc_auto_time += dt;
+
+			if (m_desc_auto_time >= 0.0)
+			{
+				const double scroll_time = m_desc_max_scroll / speed;
+				const double t = m_desc_auto_time - start_delay;
+
+				if (t < 0.0)
+				{
+					m_desc_scroll_target = 0.0;
+				}
+				else if (t < scroll_time)
+				{
+					m_desc_scroll_target = m_desc_scroll = t * speed;
+				}
+				else if (t < scroll_time + end_delay)
+				{
+					m_desc_scroll_target = m_desc_max_scroll;
+				}
+				else
+				{
+					m_desc_auto_time = 0.0;
+					m_desc_scroll_target = 0.0;
+				}
+			}
 		}
 
 		m_desc_scroll = approach(m_desc_scroll, m_desc_scroll_target, dt, 16.0);
@@ -399,7 +436,7 @@ namespace bpm
 			content_left = sidebar_width + 56;
 		}
 
-		const qreal content_right = size.width() - metrics::margin;
+		const qreal content_right = size.width() - metrics::margin - m_right_reserve;
 
 		// Title
 		const QString title = !m_sections.empty() && m_section < m_sections.size() ? m_sections[m_section].name : m_title;
@@ -538,18 +575,38 @@ namespace bpm
 		const QFont desc_font = make_font(20);
 		const QFontMetricsF desc_fm(desc_font);
 
-		// The focused row grows to show its description below the label
 		constexpr qreal max_desc_h = 220.0;
-		qreal full_desc_h = 0.0;
 
-		if (m_selected < m_items.size() && focus_items && !m_items[m_selected].description.isEmpty())
+		if (m_desc_cache_width != list_w)
 		{
+			m_desc_cache.clear();
+			m_desc_cache_width = list_w;
+		}
+
+		const auto full_desc_height = [&](usz i) -> qreal
+		{
+			const QString& text = m_items[i].description;
+
+			if (m_items[i].is_header || text.isEmpty())
+			{
+				return 0.0;
+			}
+
+			if (const auto it = m_desc_cache.find(text); it != m_desc_cache.end())
+			{
+				return it->second;
+			}
+
 			p.save();
 			p.setFont(desc_font);
-			p.setPen(Qt::white);
-			full_desc_h = p.boundingRect(QRectF(0, 0, list_w - 48, 100000), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_items[m_selected].description).height();
+			const qreal h = p.boundingRect(QRectF(0, 0, list_w - 48, 100000), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, text).height();
 			p.restore();
-		}
+
+			m_desc_cache.emplace(text, h);
+			return h;
+		};
+
+		const qreal full_desc_h = m_selected < m_items.size() && focus_items ? full_desc_height(m_selected) : 0.0;
 
 		m_desc_max_scroll = std::max(0.0, full_desc_h - max_desc_h);
 		m_desc_scroll_target = std::clamp(m_desc_scroll_target, 0.0, m_desc_max_scroll);
@@ -557,8 +614,8 @@ namespace bpm
 
 		const auto desc_height = [&](usz i) -> qreal
 		{
-			if (i != m_selected || full_desc_h <= 0.0) return 0.0;
-			return std::min(max_desc_h, full_desc_h) + 14;
+			const qreal h = full_desc_height(i);
+			return h <= 0.0 ? 0.0 : std::min(max_desc_h, h) + 14;
 		};
 
 		std::vector<qreal> ys(m_items.size());
@@ -594,7 +651,7 @@ namespace bpm
 			const list_item& item = m_items[i];
 			const qreal iy = ys[i];
 
-			if (iy - m_scroll > view_h + 20 || iy - m_scroll + row_height + 300 < -20)
+			if (iy - m_scroll > view_h + 20 || iy - m_scroll + row_height + max_desc_h + 20 < -20)
 			{
 				continue;
 			}
@@ -633,8 +690,11 @@ namespace bpm
 
 			if (!item.icon.isNull())
 			{
-				p.drawImage(QRectF(left, line.center().y() - 22, 44, 44), item.icon);
-				left += 60;
+				// Keep the aspect ratio of wide pictures (e.g. savestate previews)
+				const qreal icon_h = item.icon.width() > item.icon.height() * 1.2 ? 54.0 : 44.0;
+				const qreal icon_w = std::min(icon_h * item.icon.width() / std::max(1, item.icon.height()), 110.0);
+				p.drawImage(QRectF(left, line.center().y() - icon_h / 2, icon_w, icon_h), item.icon);
+				left += icon_w + 16;
 			}
 
 			const qreal cy = line.center().y();
@@ -742,20 +802,24 @@ namespace bpm
 			p.setPen(fg);
 			p.drawText(QRectF(left, line.top(), std::max(0.0, right - left), line.height()), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, label_font, item.label, std::max(0.0, right - left)));
 
-			// Description of the focused row
+			// Description below the label
 			if (extra > 0.0)
 			{
 				const QRectF desc_rect(24, line.bottom() - 6, list_w - 48, extra - 8);
+				const qreal scroll = focused ? m_desc_scroll : 0.0;
+
+				QColor desc_color = focused ? QColor(185, 192, 215) : QColor(150, 157, 182);
+				if (!enabled) desc_color.setAlpha(110);
 
 				p.save();
 				p.setClipRect(desc_rect, Qt::IntersectClip);
 				p.setFont(desc_font);
-				p.setPen(QColor(185, 192, 215));
-				p.drawText(QRectF(desc_rect.left(), desc_rect.top() - m_desc_scroll, desc_rect.width(), full_desc_h + 20), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, item.description);
+				p.setPen(desc_color);
+				p.drawText(QRectF(desc_rect.left(), desc_rect.top() - scroll, desc_rect.width(), full_desc_height(i) + 20), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, item.description);
 				p.restore();
 
 				// Scroll bar
-				if (m_desc_max_scroll > 0.0)
+				if (focused && m_desc_max_scroll > 0.0)
 				{
 					const qreal track_h = desc_rect.height();
 					const qreal thumb_h = std::max(30.0, track_h * track_h / (track_h + m_desc_max_scroll));

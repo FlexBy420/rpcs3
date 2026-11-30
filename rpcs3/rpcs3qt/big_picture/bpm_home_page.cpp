@@ -4,11 +4,14 @@
 #include "bpm_main_page.h"
 #include "bpm_option_pages.h"
 #include "bpm_window.h"
+#include "bpm_dialog.h"
 
 #include <QCoreApplication>
+#include <QFutureWatcher>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
+#include <QtConcurrent>
 
 #include <algorithm>
 
@@ -99,6 +102,7 @@ namespace bpm
 		}
 
 		std::stable_sort(saves.begin(), saves.end(), [](const game_ptr& a, const game_ptr& b) { return a->savestate_time > b->savestate_time; });
+		load_previews(saves);
 		assign(m_shelves[shelf_saves], std::move(saves));
 
 		if (m_shelves[m_row].games.empty())
@@ -112,6 +116,73 @@ namespace bpm
 				}
 			}
 		}
+	}
+
+	void home_page::load_previews(const std::vector<game_ptr>& games)
+	{
+		std::vector<std::string> paths;
+
+		for (const game_ptr& game : games)
+		{
+			const std::string path = game_library::savestate_preview_path(game->savestate);
+
+			if (!m_previews.contains(path))
+			{
+				m_previews[path] = {};
+				paths.push_back(path);
+			}
+		}
+
+		if (paths.empty())
+		{
+			return;
+		}
+
+		using result_t = std::vector<std::pair<std::string, QImage>>;
+
+		auto* watcher = new QFutureWatcher<result_t>(&m_window);
+		QObject::connect(watcher, &QFutureWatcher<result_t>::finished, &m_window, [this, watcher]()
+		{
+			watcher->deleteLater();
+
+			for (auto& [path, image] : watcher->result())
+			{
+				if (image.isNull())
+				{
+					m_previews.erase(path);
+				}
+				else
+				{
+					m_previews[path] = QPixmap::fromImage(std::move(image));
+				}
+			}
+		});
+
+		watcher->setFuture(QtConcurrent::run([paths = std::move(paths)]()
+		{
+			result_t result;
+
+			for (const std::string& path : paths)
+			{
+				QImage image(QString::fromStdString(path));
+				result.emplace_back(path, image.height() > 360 ? image.scaledToHeight(360, Qt::SmoothTransformation) : std::move(image));
+			}
+
+			return result;
+		}));
+	}
+
+	bool home_page::at_top() const
+	{
+		for (usz row = 0; row < m_row; row++)
+		{
+			if (!m_shelves[row].games.empty())
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	game_ptr home_page::focused_game() const
@@ -204,8 +275,16 @@ namespace bpm
 			}
 			break;
 		case button::up:
-			if (m_row > 0) select_row(m_row - 1);
+		{
+			usz row = m_row;
+			while (row > 0 && m_shelves[row - 1].games.empty()) row--;
+
+			if (row > 0)
+			{
+				select_row(row - 1);
+			}
 			break;
+		}
 		case button::down:
 			select_row(m_row + 1);
 			break;
@@ -297,7 +376,7 @@ namespace bpm
 		const qreal view_top = main_page::content_top;
 		const qreal view_bottom = size.height() - metrics::bottom_bar_height - 16;
 
-		const qreal recent_header_y = view_top + 16;
+		const qreal recent_header_y = view_top + 12;
 		const qreal recent_top = recent_header_y + header_h;
 		const qreal info_y = recent_top + tile_size(shelf_recent).height() + 18;
 		const qreal saves_header_y = info_y + info_h + 20;
@@ -414,33 +493,26 @@ namespace bpm
 		clip.addRoundedRect(rect, 14, 14);
 		p.setClipPath(clip, Qt::IntersectClip);
 
-		if (const QPixmap bg = lib.background(game); !bg.isNull())
+		p.fillRect(rect, colors::deep_midnight);
+
+		const auto preview = m_previews.find(game_library::savestate_preview_path(game->savestate));
+
+		if (preview != m_previews.cend() && !preview->second.isNull())
+		{
+			draw_pixmap_cover(p, rect, preview->second);
+		}
+		else if (const QPixmap bg = lib.background(game); !bg.isNull())
 		{
 			p.save();
-			p.setOpacity(p.opacity() * 0.85);
+			p.setOpacity(p.opacity() * 0.45);
 			draw_pixmap_cover(p, rect, bg);
 			p.restore();
 		}
 
 		QLinearGradient shade(rect.topLeft(), rect.bottomLeft());
-		shade.setColorAt(0.0, QColor(0, 0, 0, 90));
-		shade.setColorAt(0.4, QColor(0, 0, 0, 40));
+		shade.setColorAt(0.45, QColor(0, 0, 0, 0));
 		shade.setColorAt(1.0, QColor(0, 0, 0, 225));
 		p.fillRect(rect, shade);
-
-		if (const QPixmap icon = lib.icon(game); !icon.isNull())
-		{
-			draw_pixmap_cover(p, QRectF(rect.left() + 20, rect.top() + 20, 160, 88), icon);
-		}
-
-		// Small "rewind" mark
-		{
-			const QPointF c(rect.right() - 38, rect.top() + 34);
-			p.setPen(Qt::NoPen);
-			p.setBrush(colors::text);
-			p.drawPolygon(QPolygonF({ QPointF(c.x() + 2, c.y() - 10), QPointF(c.x() - 10, c.y()), QPointF(c.x() + 2, c.y() + 10) }));
-			p.drawPolygon(QPolygonF({ QPointF(c.x() + 14, c.y() - 10), QPointF(c.x() + 2, c.y()), QPointF(c.x() + 14, c.y() + 10) }));
-		}
 
 		const qreal text_w = rect.width() - 40;
 		const QFont title_font = make_font(24, QFont::Bold);
@@ -485,6 +557,255 @@ namespace bpm
 			p.setFont(make_font(22));
 			draw_text_shadowed(p, rect.translated(0, 60), Qt::AlignCenter, tr_bpm("Add games to the game list in the regular RPCS3 window to see them here."), colors::text_dim);
 		}
+
+		p.restore();
+	}
+
+	// Lower case letters and digits only, accents removed, so "drakes" finds "Drake's" and "bles-00065" finds "BLES00065"
+	static QString normalize_search(const QString& text, bool keep_spaces)
+	{
+		const QString decomposed = text.normalized(QString::NormalizationForm_KD);
+		QString result;
+		result.reserve(decomposed.size());
+
+		for (const QChar c : decomposed)
+		{
+			if (c.isLetterOrNumber())
+			{
+				result += c.toLower();
+			}
+			else if (keep_spaces && c.isSpace() && !result.endsWith(' '))
+			{
+				result += ' ';
+			}
+		}
+
+		return result.trimmed();
+	}
+
+	search_page::search_page(window& win, QString query)
+		: page(win)
+		, m_grid(win)
+	{
+		search(query);
+	}
+
+	std::vector<game_ptr> search_page::find_games(const std::vector<game_ptr>& games, const QString& query)
+	{
+		const QStringList words = normalize_search(query, true).split(' ', Qt::SkipEmptyParts);
+		const QString compact_query = normalize_search(query, false);
+
+		if (words.isEmpty())
+		{
+			return {};
+		}
+
+		struct match
+		{
+			game_ptr game;
+			int rank;
+		};
+
+		std::vector<match> matches;
+
+		for (const game_ptr& game : games)
+		{
+			const QString title = normalize_search(game->title, true);
+			const QString compact_title = normalize_search(game->title, false);
+			const QString serial = normalize_search(game->serial, false);
+
+			if (serial.contains(compact_query))
+			{
+				matches.push_back({ game, serial == compact_query ? 0 : 2 });
+				continue;
+			}
+
+			const bool all_words = std::all_of(words.cbegin(), words.cend(), [&](const QString& w) { return title.contains(w) || compact_title.contains(w); });
+
+			if (all_words || compact_title.contains(compact_query))
+			{
+				// Titles that start with the search come first
+				matches.push_back({ game, compact_title.startsWith(compact_query) ? 1 : 3 });
+			}
+		}
+
+		std::stable_sort(matches.begin(), matches.end(), [](const match& a, const match& b)
+		{
+			if (a.rank != b.rank) return a.rank < b.rank;
+			return a.game->title.compare(b.game->title, Qt::CaseInsensitive) < 0;
+		});
+
+		std::vector<game_ptr> result;
+		result.reserve(matches.size());
+
+		for (match& m : matches)
+		{
+			result.push_back(std::move(m.game));
+		}
+
+		return result;
+	}
+
+	void search_page::search(const QString& query)
+	{
+		m_query = query;
+		m_grid.set_games(find_games(m_window.library().all(), query));
+		m_scroll = m_scroll_target = 0.0;
+		m_selection_time = 0.0;
+	}
+
+	void search_page::on_library_changed()
+	{
+		m_grid.set_games(find_games(m_window.library().all(), m_query), true);
+	}
+
+	void search_page::edit_search()
+	{
+		m_window.ask_text({
+			.title = tr_bpm("Search"),
+			.description = tr_bpm("Search the library by title or serial (e.g. BLES00065)."),
+			.text = m_query,
+			.max_length = 64,
+			.accepted = [this](const QString& text)
+			{
+				if (const QString query = text.trimmed(); !query.isEmpty())
+				{
+					search(query);
+				}
+			},
+		});
+	}
+
+	QPixmap search_page::backdrop() const
+	{
+		if (m_selection_time < backdrop_delay)
+		{
+			return {};
+		}
+
+		if (const game_ptr game = focused_game())
+		{
+			return m_window.library().background(game);
+		}
+
+		return {};
+	}
+
+	void search_page::on_button(button btn, bool is_repeat)
+	{
+		switch (btn)
+		{
+		case button::cancel:
+			play_ui_sound(ui_sound::cancel);
+			m_window.pop_page();
+			return;
+		case button::select:
+			if (!is_repeat)
+			{
+				play_ui_sound(ui_sound::accept);
+				edit_search();
+			}
+			return;
+		case button::confirm:
+			if (const game_ptr game = focused_game(); game && !is_repeat)
+			{
+				play_ui_sound(ui_sound::accept);
+				m_window.push_page(std::make_unique<details_page>(m_window, game));
+			}
+			return;
+		case button::square:
+			if (const game_ptr game = focused_game(); game && !is_repeat)
+			{
+				m_window.launch_game(game, m_grid.selected_rect());
+			}
+			return;
+		case button::triangle:
+			if (const game_ptr game = focused_game(); game && !is_repeat)
+			{
+				play_ui_sound(ui_sound::accept);
+				m_window.push_page(make_game_options_page(m_window, game));
+			}
+			return;
+		default:
+			break;
+		}
+
+		const game_ptr before = m_grid.selected_game();
+		m_grid.on_button(btn);
+
+		if (m_grid.selected_game() != before)
+		{
+			m_selection_time = 0.0;
+		}
+	}
+
+	std::vector<hint> search_page::hints() const
+	{
+		std::vector<hint> result{ { button::select, tr_bpm("Edit Search") } };
+
+		if (focused_game())
+		{
+			result.push_back({ button::triangle, tr_bpm("Options") });
+			result.push_back({ button::square, tr_bpm("Play") });
+			result.push_back({ button::confirm, tr_bpm("Details") });
+		}
+
+		result.push_back({ button::cancel, tr_bpm("Back") });
+		return result;
+	}
+
+	void search_page::update(double dt)
+	{
+		m_scroll = approach(m_scroll, m_scroll_target, dt, 12.0);
+		m_selection_time += dt;
+		m_grid.update(dt);
+	}
+
+	void search_page::paint(QPainter& p, const QSizeF& size)
+	{
+		p.save();
+		p.setRenderHint(QPainter::Antialiasing, true);
+
+		const qreal width = size.width() - 2 * metrics::margin;
+		const qreal title_y = 96.0;
+
+		const QFont title_font = make_font(40, QFont::Bold);
+		p.setFont(title_font);
+		draw_text_shadowed(p, QRectF(metrics::margin, title_y, width, 56), Qt::AlignLeft | Qt::AlignVCenter,
+			elide_text(p, title_font, tr_bpm("Search: \"%0\"").arg(m_query), width), colors::text);
+
+		const usz count = m_grid.games().size();
+		p.setFont(make_font(22, QFont::DemiBold));
+		draw_text_shadowed(p, QRectF(metrics::margin, title_y + 56, width, 34), Qt::AlignLeft | Qt::AlignVCenter,
+			count == 1 ? tr_bpm("1 game found") : tr_bpm("%0 games found").arg(count), colors::text_dim);
+
+		const qreal view_top = title_y + 110;
+		const qreal view_bottom = size.height() - metrics::bottom_bar_height - 10.0;
+		const qreal view_h = view_bottom - view_top;
+
+		if (count == 0)
+		{
+			p.setFont(make_font(28));
+			draw_text_shadowed(p, QRectF(0, view_top + 120, size.width(), 60), Qt::AlignCenter, tr_bpm("No games match your search"), colors::text_dim);
+			p.restore();
+			return;
+		}
+
+		m_grid.layout(width);
+
+		{
+			const qreal pitch = m_grid.pitch();
+			const qreal row_y = m_grid.selected_row_y();
+			qreal target = m_scroll_target;
+			if (row_y - target < pitch * 0.3) target = row_y - pitch * 0.3;
+			if (row_y + pitch - target > view_h - pitch * 0.1) target = row_y + pitch - view_h + pitch * 0.1;
+			m_scroll_target = std::clamp(target, 0.0, std::max(0.0, m_grid.content_height() - view_h + 40.0));
+		}
+
+		p.save();
+		p.setClipRect(QRectF(0, view_top - 24, size.width(), view_h + 24));
+		m_grid.paint(p, QPointF(metrics::margin, view_top + 10 - m_scroll), view_top, view_bottom, true);
+		p.restore();
 
 		p.restore();
 	}

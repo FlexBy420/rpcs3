@@ -77,6 +77,7 @@ public:
 	int exec();
 
 	static s32 get_language_id();
+	static QStringList GetAvailableLanguageCodes();
 
 	std::unique_ptr<gs_frame> get_gs_frame();
 
@@ -92,7 +93,6 @@ private:
 
 	void SwitchTranslator(const QString& language_code);
 	void LoadLanguage(const QString& language_code);
-	static QStringList GetAvailableLanguageCodes();
 
 	void create_callbacks() override;
 	void InitializeConnects();

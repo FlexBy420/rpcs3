@@ -12,6 +12,8 @@
 #include <QCoreApplication>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QSvgRenderer>
 
 #include <chrono>
 
@@ -127,8 +129,10 @@ namespace bpm
 				update_handler();
 
 				set_builder([this]() { return build(); });
+				set_right_reserve(controller_width);
 
 				add_button(button::square, tr_bpm("Clear"), [this]() { clear_selected(); });
+				add_button(button::triangle, tr_bpm("Test Bindings"), [this]() { start_test(); });
 
 				set_on_close([this]() { save(); });
 			}
@@ -140,6 +144,11 @@ namespace bpm
 
 			void on_button(button btn, bool is_repeat) override
 			{
+				if (m_testing)
+				{
+					return;
+				}
+
 				if (m_capturing || std::chrono::steady_clock::now() < m_ignore_until)
 				{
 					if (m_capturing && btn == button::cancel && m_handler && m_handler->m_type == pad_handler::keyboard)
@@ -170,11 +179,21 @@ namespace bpm
 
 			bool grabs_all_buttons() const override
 			{
-				return m_capturing || std::chrono::steady_clock::now() < m_ignore_until;
+				return m_testing || m_capturing || std::chrono::steady_clock::now() < m_ignore_until;
 			}
 
 			bool on_key(QKeyEvent* event) override
 			{
+				if (m_testing)
+				{
+					if (event->key() == Qt::Key_Escape || event->key() == Qt::Key_Backspace)
+					{
+						stop_test();
+					}
+
+					return true;
+				}
+
 				if (!m_capturing || !m_handler || m_handler->m_type != pad_handler::keyboard)
 				{
 					return false;
@@ -200,7 +219,7 @@ namespace bpm
 
 			std::vector<hint> hints() const override
 			{
-				if (m_capturing)
+				if (m_capturing || m_testing)
 				{
 					return {};
 				}
@@ -218,29 +237,62 @@ namespace bpm
 				{
 					poll_capture();
 				}
+				else if (m_testing)
+				{
+					poll_preview();
+
+					const bool held = std::any_of(m_live_buttons.cbegin(), m_live_buttons.cend(), [](const auto& entry) { return entry.second > 0; });
+					m_exit_hold = held ? m_exit_hold + dt : 0.0;
+
+					if (m_exit_hold >= exit_hold_time)
+					{
+						stop_test();
+					}
+				}
 			}
 
 			void paint(QPainter& p, const QSizeF& size) override
 			{
 				list_page::paint(p, size);
+				if (m_testing)
+				{
+					p.fillRect(QRectF(QPointF(0, 0), size), QColor(0, 0, 0, 200));
+					paint_controller(p, QRectF((size.width() - controller_width * 1.3) / 2, 190, controller_width * 1.3, size.height() - metrics::bottom_bar_height - 370));
+					paint_test_footer(p, size);
+				}
+				else
+				{
+					paint_controller(p, QRectF(size.width() - metrics::margin - controller_width + 40, 190, controller_width - 40, size.height() - metrics::bottom_bar_height - 210));
+				}
 
-				// Player tabs
 				p.save();
 				p.setRenderHint(QPainter::Antialiasing, true);
-				const QFont font = make_font(20, QFont::Bold, 1.0);
-				p.setFont(font);
 
-				qreal x = size.width() - metrics::margin;
-				for (usz i = g_cfg_input.player.size(); i-- > 0;)
+				if (!m_testing)
 				{
-					const QString text = tr_pad("Player %0").arg(i + 1);
-					const qreal w = text_width(p, font, text) + 36;
-					const QRectF rect(x - w, 120, w, 44);
-					const QColor fg = draw_button_plate(p, rect, i == m_player ? 1.0 : 0.0, button_style::normal, 22);
+					const QFont font = make_font(20, QFont::Bold, 1.0);
+					const QString text = tr_pad("Player %0").arg(m_player + 1).toUpper() + QStringLiteral("  /  %0").arg(g_cfg_input.player.size());
+					const qreal glyph = 32.0;
+					const qreal l1_w = button_glyph_width(button::l1, glyph);
+					const qreal r1_w = button_glyph_width(button::r1, glyph);
+					const qreal pill_w = text_width(p, font, text) + 48;
+					const qreal total = l1_w + 16 + pill_w + 16 + r1_w;
+					const qreal panel_left = size.width() - metrics::margin - controller_width + 40;
+					const qreal x = panel_left + (controller_width - 40 - total) / 2;
+					const QRectF pill(x + l1_w + 16, 110, pill_w, 44);
+
+					draw_button_glyph(p, button::l1, QPointF(x + l1_w / 2, pill.center().y()), glyph);
+					const QColor fg = draw_button_plate(p, pill, 1.0, button_style::normal, 22);
 					p.setPen(fg);
 					p.setFont(font);
-					p.drawText(rect, Qt::AlignCenter | Qt::TextDontClip, text);
-					x -= w + 10;
+					p.drawText(pill, Qt::AlignCenter | Qt::TextDontClip, text);
+					draw_button_glyph(p, button::r1, QPointF(pill.right() + 16 + r1_w / 2, pill.center().y()), glyph);
+				}
+				else
+				{
+					p.setFont(make_font(22, QFont::DemiBold, 1.0));
+					p.setPen(colors::text_dim);
+					p.drawText(QRectF(0, 126, size.width(), 32), Qt::AlignCenter, tr_pad("Player %0").arg(m_player + 1).toUpper());
 				}
 
 				// Waiting for a button
@@ -266,10 +318,395 @@ namespace bpm
 			}
 
 		private:
+			static constexpr qreal controller_width = 820.0;
+
 			cfg_player& player() const { return *g_cfg_input.player[m_player]; }
+
+			static constexpr double exit_hold_time = 2.0;
+
+			void start_test()
+			{
+				if (!has_preview())
+				{
+					play_ui_sound(ui_sound::error);
+					m_window.show_message(tr_bpm("Test Bindings"), tr_bpm("The live preview isn't available for this handler."), true);
+					return;
+				}
+
+				m_testing = true;
+				m_live_first = true;
+				m_live_buttons.clear();
+				m_live_values = {};
+				m_exit_hold = 0.0;
+			}
+
+			void stop_test()
+			{
+				m_testing = false;
+				m_exit_hold = 0.0;
+				m_live_buttons.clear();
+				m_live_values = {};
+				m_ignore_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
+				play_ui_sound(ui_sound::cancel);
+			}
+
+			void paint_test_footer(QPainter& p, const QSizeF& size)
+			{
+				p.save();
+				p.setRenderHint(QPainter::Antialiasing, true);
+
+				p.setPen(colors::text);
+				p.setFont(make_font(40, QFont::Bold));
+				p.drawText(QRectF(0, 70, size.width(), 56), Qt::AlignCenter, tr_bpm("Test Bindings"));
+
+				const qreal bottom = size.height() - metrics::bottom_bar_height;
+				p.setFont(make_font(22, QFont::DemiBold));
+				p.setPen(colors::text_dim);
+				p.drawText(QRectF(0, bottom - 130, size.width(), 34), Qt::AlignCenter, tr_bpm("Hold any button to exit"));
+
+				const qreal bar_w = 420.0;
+				const QRectF bar((size.width() - bar_w) / 2, bottom - 84, bar_w, 10);
+				p.setPen(Qt::NoPen);
+				p.setBrush(QColor(255, 255, 255, 40));
+				p.drawRoundedRect(bar, 5, 5);
+				p.setBrush(colors::blueberry);
+				p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * std::clamp(m_exit_hold / exit_hold_time, 0.0, 1.0), bar.height()), 5, 5);
+				p.restore();
+			}
+
+			bool has_preview() const
+			{
+				return m_handler && m_handler->m_type != pad_handler::null && m_handler->m_type != pad_handler::keyboard;
+			}
+
+			void poll_preview()
+			{
+				if (!has_preview() || std::chrono::steady_clock::now() < m_ignore_until)
+				{
+					m_live_connected = false;
+					return;
+				}
+
+				const std::vector<std::string> buttons =
+				{
+					player().config.l2.to_string(), player().config.r2.to_string(),
+					player().config.ls_left.to_string(), player().config.ls_right.to_string(), player().config.ls_down.to_string(), player().config.ls_up.to_string(),
+					player().config.rs_left.to_string(), player().config.rs_right.to_string(), player().config.rs_down.to_string(), player().config.rs_up.to_string(),
+				};
+
+				const auto call_type = std::exchange(m_live_first, false) ? PadHandlerBase::gui_call_type::reset_input : PadHandlerBase::gui_call_type::normal;
+
+				const auto callback = [this](std::map<std::string, u16>&& pressed_buttons, std::array<std::pair<std::string, u16>, 2>&& pressed_sticks, std::string, u32, pad_preview_values&& values, pad_capabilities&&)
+				{
+					m_live_buttons = std::move(pressed_buttons);
+
+					for (const auto& [key, value] : pressed_sticks)
+					{
+						if (!key.empty() && value) m_live_buttons[key] = value;
+					}
+
+					m_live_values = values;
+				};
+
+				int reads = 1;
+
+				switch (m_handler->m_type)
+				{
+				case pad_handler::ds3:
+				case pad_handler::ds4:
+				case pad_handler::dualsense:
+				case pad_handler::skateboard:
+				case pad_handler::move:
+					reads = call_type == PadHandlerBase::gui_call_type::reset_input ? 1 : 32;
+					break;
+				default:
+					break;
+				}
+
+				PadHandlerBase::connection status = PadHandlerBase::connection::disconnected;
+
+				for (int i = 0; i < reads; i++)
+				{
+					status = m_handler->get_next_button_press(player().device.to_string(), callback, nullptr, call_type, buttons);
+
+					if (status == PadHandlerBase::connection::disconnected)
+					{
+						break;
+					}
+				}
+
+				m_live_connected = status != PadHandlerBase::connection::disconnected;
+
+				if (!m_live_connected)
+				{
+					m_live_buttons.clear();
+					m_live_values = {};
+				}
+			}
+
+			qreal pressed(const cfg::string& entry) const
+			{
+				u16 best = 0;
+
+				for (const pad::combo& combo : cfg_pad::get_combos(entry.to_string()))
+				{
+					u16 value = umax;
+
+					for (const std::string& key : combo.buttons())
+					{
+						const auto it = m_live_buttons.find(key);
+						value = std::min<u16>(value, it == m_live_buttons.cend() ? 0 : it->second);
+					}
+
+					if (!combo.buttons().empty())
+					{
+						best = std::max(best, value);
+					}
+				}
+
+				return std::clamp(best / 255.0, 0.0, 1.0);
+			}
+
+			bool selected_is(std::initializer_list<cfg::string cfg_pad::*> entries) const
+			{
+				const usz index = selected();
+
+				if (index >= m_item_entries.size() || !m_item_entries[index])
+				{
+					return false;
+				}
+
+				for (cfg::string cfg_pad::* entry : entries)
+				{
+					if (m_item_entries[index] == &(player().config.*entry))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			void paint_controller(QPainter& p, const QRectF& area)
+			{
+				const qreal svg_w = 400.0;
+				const qreal svg_h = 250.0;
+				const qreal scale = std::min((area.width() - 40) / svg_w, (area.height() - 220) / svg_h);
+
+				if (scale <= 0.1)
+				{
+					return;
+				}
+
+				const QSizeF draw_size(svg_w * scale, svg_h * scale);
+				const QPointF origin(area.center().x() - draw_size.width() / 2, area.top() + 110);
+				const auto map = [&](qreal x, qreal y) { return QPointF(origin.x() + x * scale, origin.y() + y * scale); };
+				const auto map_rect = [&](const QRectF& r) { return QRectF(map(r.left(), r.top()), QSizeF(r.width() * scale, r.height() * scale)); };
+
+				p.save();
+				p.setRenderHint(QPainter::Antialiasing, true);
+				p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+				const QSize cache_size = (draw_size * 2).toSize();
+
+				if (m_svg_cache.size() != cache_size)
+				{
+					QSvgRenderer renderer(QStringLiteral(":/Icons/DualShock_3.svg"));
+					m_svg_cache = QImage(cache_size, QImage::Format_ARGB32_Premultiplied);
+					m_svg_cache.fill(Qt::transparent);
+					{
+						QPainter ip(&m_svg_cache);
+						ip.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform | QPainter::TextAntialiasing);
+						renderer.render(&ip, QRectF(QPointF(0, 0), QSizeF(cache_size)));
+						ip.setCompositionMode(QPainter::CompositionMode_SourceIn);
+						ip.fillRect(m_svg_cache.rect(), QColor(205, 212, 230));
+					}
+
+					m_svg_bounds.clear();
+
+					for (const char* id : { "LeftShoulder", "RightShoulder", "StartButton", "DpadButtonTop", "DpadButtonBottom", "DpadButtonLeft", "DpadButtonRight" })
+					{
+						m_svg_bounds[id] = renderer.boundsOnElement(QString::fromLatin1(id));
+					}
+				}
+
+				const QColor active = colors::blueberry;
+				const QColor focus_ring = colors::focus;
+				const bool live = m_testing && m_live_connected && has_preview();
+
+				const auto fill_value = [&](qreal value)
+				{
+					QColor c = active;
+					c.setAlphaF(static_cast<float>(value > 0.0 ? 0.35 + 0.65 * value : 0.0));
+					return c;
+				};
+
+				const auto ring = [&](const QPainterPath& path)
+				{
+					p.setPen(QPen(focus_ring, 3.0));
+					p.setBrush(Qt::NoBrush);
+					p.drawPath(path);
+				};
+
+				const auto circle_part = [&](qreal cx, qreal cy, qreal r, cfg::string cfg_pad::* entry)
+				{
+					const qreal value = live ? pressed(player().config.*entry) : 0.0;
+					const QPointF c = map(cx, cy);
+
+					if (value > 0.0)
+					{
+						const qreal radius = r * scale * (0.55 + 0.45 * value);
+						p.setPen(Qt::NoPen);
+						p.setBrush(fill_value(value));
+						p.drawEllipse(c, radius, radius);
+					}
+
+					if (!m_testing && selected_is({ entry }))
+					{
+						QPainterPath path;
+						path.addEllipse(c, r * scale + 5, r * scale + 5);
+						ring(path);
+					}
+				};
+
+				const auto rect_part = [&](const QRectF& svg_rect, std::initializer_list<cfg::string cfg_pad::*> entries, qreal radius)
+				{
+					qreal value = 0.0;
+
+					if (live)
+					{
+						for (cfg::string cfg_pad::* entry : entries)
+						{
+							value = std::max(value, pressed(player().config.*entry));
+						}
+					}
+
+					const QRectF r = map_rect(svg_rect);
+
+					if (value > 0.0)
+					{
+						p.setPen(Qt::NoPen);
+						p.setBrush(fill_value(value));
+						p.drawRoundedRect(r, radius, radius);
+					}
+
+					if (!m_testing && selected_is(entries))
+					{
+						QPainterPath path;
+						path.addRoundedRect(r.adjusted(-5, -5, 5, 5), radius + 4, radius + 4);
+						ring(path);
+					}
+				};
+
+				const auto trigger = [&](qreal x, cfg::string cfg_pad::* entry, int preview_index, const QString& label)
+				{
+					const QRectF bar = map_rect(QRectF(x, -46, 48, 16));
+					qreal value = live ? std::clamp(m_live_values[preview_index] / static_cast<qreal>(std::max<u32>(1, m_handler->trigger_max)), 0.0, 1.0) : 0.0;
+
+					if (live)
+					{
+						value = std::max(value, pressed(player().config.*entry));
+					}
+
+					p.setPen(Qt::NoPen);
+					p.setBrush(QColor(255, 255, 255, 35));
+					p.drawRoundedRect(bar, bar.height() / 2, bar.height() / 2);
+
+					if (value > 0.0)
+					{
+						p.setBrush(active);
+						p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * value, bar.height()), bar.height() / 2, bar.height() / 2);
+					}
+
+					if (!m_testing && selected_is({ entry }))
+					{
+						QPainterPath path;
+						path.addRoundedRect(bar.adjusted(-5, -5, 5, 5), bar.height() / 2 + 5, bar.height() / 2 + 5);
+						ring(path);
+					}
+
+					p.setFont(make_font(18, QFont::Bold));
+					p.setPen(colors::text_dim);
+					p.drawText(QRectF(bar.left(), bar.top() - 34, bar.width(), 28), Qt::AlignCenter, live ? QStringLiteral("%0  %1%").arg(label).arg(static_cast<int>(value * 100)) : label);
+				};
+
+				const auto stick = [&](qreal cx, qreal cy, int x_index, int y_index, cfg::string cfg_pad::* click, std::initializer_list<cfg::string cfg_pad::*> directions)
+				{
+					const qreal max = static_cast<qreal>(std::max<u32>(1, m_handler ? m_handler->thumb_max : 255));
+					const qreal sx = live ? std::clamp(m_live_values[x_index] / max, -1.0, 1.0) : 0.0;
+					const qreal sy = live ? std::clamp(-m_live_values[y_index] / max, -1.0, 1.0) : 0.0;
+					const qreal click_value = live ? pressed(player().config.*click) : 0.0;
+					const QPointF knob = map(cx + sx * 14.0, cy + sy * 14.0);
+					const qreal radius = 21.0 * scale;
+
+					p.setPen(QPen(QColor(205, 212, 230), 2.0));
+					p.setBrush(click_value > 0.0 ? fill_value(click_value) : QColor(255, 255, 255, 30));
+					p.drawEllipse(knob, radius, radius);
+
+					if (!m_testing && (selected_is({ click }) || selected_is(directions)))
+					{
+						QPainterPath path;
+						path.addEllipse(map(cx, cy), 39 * scale + 6, 39 * scale + 6);
+						ring(path);
+					}
+				};
+
+				const auto bounds = [&](const char* id) { const auto it = m_svg_bounds.find(id); return it == m_svg_bounds.cend() ? QRectF() : it->second; };
+
+				trigger(60, &cfg_pad::l2, 0, QStringLiteral("L2"));
+				trigger(292, &cfg_pad::r2, 1, QStringLiteral("R2"));
+				rect_part(bounds("LeftShoulder").adjusted(-2, -6, 2, 6), { &cfg_pad::l1 }, 6);
+				rect_part(bounds("RightShoulder").adjusted(-2, -6, 2, 6), { &cfg_pad::r1 }, 6);
+
+				p.drawImage(QRectF(origin, draw_size), m_svg_cache);
+
+				circle_part(318.5, 122.5, 13, &cfg_pad::cross);
+				circle_part(347.5, 93.5, 13, &cfg_pad::circle);
+				circle_part(289.5, 93.5, 13, &cfg_pad::square);
+				circle_part(318.5, 64.5, 13, &cfg_pad::triangle);
+				circle_part(201, 129, 13, &cfg_pad::ps);
+				rect_part(QRectF(155, 95, 20, 10), { &cfg_pad::select }, 3);
+				rect_part(bounds("StartButton"), { &cfg_pad::start }, 3);
+				rect_part(bounds("DpadButtonTop"), { &cfg_pad::up }, 3);
+				rect_part(bounds("DpadButtonBottom"), { &cfg_pad::down }, 3);
+				rect_part(bounds("DpadButtonLeft"), { &cfg_pad::left }, 3);
+				rect_part(bounds("DpadButtonRight"), { &cfg_pad::right }, 3);
+
+				stick(143.4, 154, 2, 3, &cfg_pad::l3, { &cfg_pad::ls_up, &cfg_pad::ls_down, &cfg_pad::ls_left, &cfg_pad::ls_right });
+				stick(258, 154, 4, 5, &cfg_pad::r3, { &cfg_pad::rs_up, &cfg_pad::rs_down, &cfg_pad::rs_left, &cfg_pad::rs_right });
+
+				p.setFont(make_font(20, QFont::DemiBold));
+				p.setPen(colors::text_dim);
+				const QRectF status_rect(area.left(), origin.y() + draw_size.height() + 30, area.width(), 32);
+				QString status;
+
+				if (!m_handler || m_handler->m_type == pad_handler::null)
+				{
+					status = tr_bpm("No handler selected");
+				}
+				else if (m_handler->m_type == pad_handler::keyboard)
+				{
+					status = tr_bpm("Live preview isn't available for the keyboard");
+				}
+				else if (!m_testing)
+				{
+					status = tr_bpm("Press Triangle to test the bindings");
+				}
+				else
+				{
+					status = m_live_connected ? QString::fromStdString(player().device.to_string()) : tr_bpm("Controller not connected");
+				}
+
+				p.drawText(status_rect, Qt::AlignCenter, status);
+				p.restore();
+			}
 
 			void update_handler()
 			{
+				m_live_first = true;
+				m_live_buttons.clear();
+				m_live_values = {};
+
 				m_handler = pad_thread::GetHandler(player().handler);
 
 				if (m_handler)
@@ -365,6 +802,17 @@ namespace bpm
 					item.label = tr_pad("Handlers");
 					item.value = [this]() { return QString::fromStdString(player().handler.to_string()); };
 					item.change = [this](int dir) { change_handler(dir); };
+					make_dropdown(item, [this]()
+					{
+						std::vector<QString> names;
+						for (const std::string& handler : player().handler.to_list()) names.push_back(QString::fromStdString(handler));
+						return names;
+					}, [this]()
+					{
+						const std::vector<std::string> handlers = player().handler.to_list();
+						const auto it = std::find(handlers.cbegin(), handlers.cend(), player().handler.to_string());
+						return it == handlers.cend() ? -1 : static_cast<int>(std::distance(handlers.cbegin(), it));
+					});
 					items.push_back(std::move(item));
 				}
 
@@ -387,6 +835,17 @@ namespace bpm
 						const int index = it == m_devices.cend() ? 0 : static_cast<int>(std::distance(m_devices.cbegin(), it));
 						player().device.from_string(m_devices[wrap(index + dir, static_cast<int>(m_devices.size()))]);
 					};
+					make_dropdown(item, [this]()
+					{
+						update_handler();
+						std::vector<QString> names;
+						for (const std::string& device : m_devices) names.push_back(QString::fromStdString(device));
+						return names;
+					}, [this]()
+					{
+						const auto it = std::find(m_devices.cbegin(), m_devices.cend(), player().device.to_string());
+						return it == m_devices.cend() ? 0 : static_cast<int>(std::distance(m_devices.cbegin(), it));
+					});
 					items.push_back(std::move(item));
 				}
 
@@ -474,6 +933,7 @@ namespace bpm
 			{
 				m_capturing = false;
 				m_capture_entry = nullptr;
+				m_live_first = true;
 				m_ignore_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(450);
 				rebuild();
 			}
@@ -578,6 +1038,15 @@ namespace bpm
 			std::shared_ptr<PadHandlerBase> m_handler;
 			std::vector<std::string> m_devices;
 			std::vector<cfg::string*> m_item_entries;
+
+			QImage m_svg_cache;
+			std::map<std::string, QRectF> m_svg_bounds;
+			std::map<std::string, u16> m_live_buttons;
+			pad_preview_values m_live_values{};
+			bool m_live_connected = false;
+			bool m_live_first = true;
+			bool m_testing = false;
+			double m_exit_hold = 0.0;
 
 			bool m_capturing = false;
 			cfg::string* m_capture_entry = nullptr;

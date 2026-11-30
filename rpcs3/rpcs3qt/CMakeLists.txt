@@ -17,6 +17,7 @@ add_library(rpcs3_ui STATIC
     big_picture/bpm_pads.cpp
     big_picture/bpm_qt_dialogs.cpp
     big_picture/bpm_rpcn.cpp
+    big_picture/bpm_screenshots_page.cpp
     big_picture/bpm_theme.cpp
     big_picture/bpm_trophies_page.cpp
     big_picture/bpm_users.cpp

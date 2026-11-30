@@ -10,10 +10,16 @@
 #include "Emu/VFS.h"
 #include "Emu/System.h"
 #include "Emu/Cell/Modules/cellRtc.h"
+#include "Emu/Cell/Modules/sceNpTrophy.h"
+#include "Emu/NP/rpcn_client.h"
+#include "Emu/NP/rpcn_config.h"
 #include "Utilities/File.h"
+#include "Emu/system_utils.hpp"
+#include "Loader/ISO.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFontMetricsF>
 #include <QFutureWatcher>
 #include <QPainter>
@@ -250,9 +256,491 @@ namespace bpm
 		return game;
 	}
 
+	bool init_trophy_vfs()
+	{
+		if (!vfs::is_initialized() && Emu.IsStopped())
+		{
+			Emu.Init();
+		}
+
+		return vfs::is_initialized();
+	}
+
+	std::shared_ptr<trophy_game> load_trophy_game_of(const GameInfo& info, const std::string& user)
+	{
+		std::vector<std::string> names;
+
+		if (info.is_iso_file)
+		{
+			iso_archive archive(info.path);
+
+			if (archive.is_valid())
+			{
+				if (const iso_fs_node* node = archive.retrieve((info.game_dir.empty() ? std::string("PS3_GAME") : info.game_dir) + "/TROPDIR"))
+				{
+					for (const auto& child : node->children)
+					{
+						if (child && child->metadata.is_directory && child->metadata.name != "." && child->metadata.name != "..")
+						{
+							names.push_back(child->metadata.name);
+						}
+					}
+				}
+			}
+		}
+		std::vector<std::string> dirs;
+
+		if (!info.is_iso_file)
+		{
+			dirs.push_back(rpcs3::utils::get_sfo_dir_from_game_path(info.path, info.serial) + "/TROPDIR/");
+		}
+
+		if (!info.serial.empty())
+		{
+			dirs.push_back(rpcs3::utils::get_hdd0_dir() + "/game/" + info.serial + "/TROPDIR/");
+		}
+
+		for (const std::string& dir : dirs)
+		{
+			for (const fs::dir_entry& entry : fs::dir(dir))
+			{
+				if (entry.is_directory && entry.name != "." && entry.name != ".." && std::find(names.cbegin(), names.cend(), entry.name) == names.cend())
+				{
+					names.push_back(entry.name);
+				}
+			}
+		}
+
+		const std::string trophy_dir = "/dev_hdd0/home/" + user + "/trophy/";
+
+		for (const std::string& name : names)
+		{
+			if (!fs::is_file(vfs::get(trophy_dir + name + "/TROPUSR.DAT")))
+			{
+				continue;
+			}
+
+			if (auto result = load_trophy_game(trophy_dir, name))
+			{
+				return result;
+			}
+		}
+
+		const auto normalize = [](const std::string& text)
+		{
+			QString result;
+
+			for (const QChar c : QString::fromStdString(text).normalized(QString::NormalizationForm_KD))
+			{
+				if (c.isLetterOrNumber()) result += c.toLower();
+			}
+
+			return result;
+		};
+
+		const QString wanted = normalize(info.name);
+
+		if (wanted.isEmpty())
+		{
+			return nullptr;
+		}
+
+		for (const fs::dir_entry& entry : fs::dir(vfs::get(trophy_dir)))
+		{
+			if (!entry.is_directory || entry.name == "." || entry.name == "..")
+			{
+				continue;
+			}
+
+			fs::file config(vfs::get(trophy_dir + entry.name + "/TROPCONF.SFM"));
+			trophy_xml_document doc;
+
+			if (!config || !doc.Read(config.to_string()))
+			{
+				continue;
+			}
+
+			const std::shared_ptr<rXmlNode> root = doc.GetRoot();
+
+			for (std::shared_ptr<rXmlNode> n = root ? root->GetChildren() : nullptr; n; n = n->GetNext())
+			{
+				if (n->GetName() == "title-name")
+				{
+					if (normalize(n->GetNodeContent()) == wanted)
+					{
+						return load_trophy_game(trophy_dir, entry.name);
+					}
+
+					break;
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
 	trophies_page::trophies_page(window& win)
 		: page(win)
 	{
+	}
+
+	namespace rpcn_sync
+	{
+		static constexpr qint64 sync_all_cooldown_ms = 300'000;
+		static constexpr qint64 sync_single_cooldown_ms = 5'000;
+		static QElapsedTimer s_sync_all_cooldown;
+		static QElapsedTimer s_sync_single_cooldown;
+		static bool s_in_progress = false;
+
+		static qint64 cooldown_remaining_ms(bool all)
+		{
+			const QElapsedTimer& timer = all ? s_sync_all_cooldown : s_sync_single_cooldown;
+
+			if (!timer.isValid())
+			{
+				return 0;
+			}
+
+			return std::max<qint64>(0, (all ? sync_all_cooldown_ms : sync_single_cooldown_ms) - timer.elapsed());
+		}
+
+		static QString blocked_reason(bool all)
+		{
+			if (s_in_progress)
+			{
+				return tr_bpm("Syncing...");
+			}
+
+			if (const qint64 remaining = cooldown_remaining_ms(all))
+			{
+				return tr_bpm("%0s").arg((remaining + 999) / 1000);
+			}
+
+			return {};
+		}
+
+		static bool account_configured(window& win, const QString& what)
+		{
+			g_cfg_rpcn.load();
+
+			if (g_cfg_rpcn.get_npid().empty() || g_cfg_rpcn.get_password().empty())
+			{
+				win.show_message(tr_bpm("Account Not Configured"), tr_bpm("Please configure your RPCN account before %0.").arg(what), true);
+				return false;
+			}
+
+			return true;
+		}
+
+		static QString connect_rpcn(const std::shared_ptr<rpcn::rpcn_client>& rpcn)
+		{
+			if (const auto result = rpcn->wait_for_connection(); result != rpcn::rpcn_state::failure_no_failure)
+			{
+				return tr_bpm("Failed to connect to RPCN server:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
+			}
+
+			if (const auto result = rpcn->wait_for_authentified(); result != rpcn::rpcn_state::failure_no_failure)
+			{
+				return tr_bpm("Failed to authenticate with RPCN:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
+			}
+
+			return {};
+		}
+
+		static QString sync_game(const std::shared_ptr<rpcn::rpcn_client>& rpcn, const std::string& user, const std::string& communication_id, const QString& name)
+		{
+			if (communication_id.size() != COMMUNICATION_ID_SIZE ||
+				communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE] != '_' ||
+				communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 1] < '0' || communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 1] > '9' ||
+				communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 2] < '0' || communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 2] > '9')
+			{
+				return tr_bpm("Invalid communication ID: %0").arg(QString::fromStdString(communication_id));
+			}
+
+			SceNpCommunicationId comm_id{};
+			std::memcpy(comm_id.data, communication_id.data(), COMMUNICATION_ID_COMID_COMPONENT_SIZE);
+			comm_id.data[COMMUNICATION_ID_COMID_COMPONENT_SIZE] = '\0';
+			comm_id.num = static_cast<u8>((communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 1] - '0') * 10 +
+				(communication_id[COMMUNICATION_ID_COMID_COMPONENT_SIZE + 2] - '0'));
+
+			const std::string trophy_path = "/dev_hdd0/home/" + user + "/trophy/" + communication_id;
+			const std::string tropusr_path = trophy_path + "/TROPUSR.DAT";
+			const std::string tropconf_path = trophy_path + "/TROPCONF.SFM";
+
+			TROPUSRLoader usr;
+
+			if (!usr.Load(tropusr_path, tropconf_path).success)
+			{
+				return tr_bpm("Failed to load the local trophy data for %0.").arg(name);
+			}
+
+			const u32 trophy_count = usr.GetTrophiesCount();
+			std::vector<std::pair<s32, s64>> local_unlocked;
+
+			for (u32 id = 0; id < trophy_count; id++)
+			{
+				if (usr.GetTrophyUnlockState(id))
+				{
+					local_unlocked.emplace_back(static_cast<s32>(id), static_cast<s64>(usr.GetTrophyTimestamp(id)));
+				}
+			}
+
+			const std::vector<std::pair<s32, s64>> server_trophies = rpcn->sync_trophies(comm_id, local_unlocked);
+
+			if (!rpcn->is_connected() || !rpcn->is_authentified())
+			{
+				return tr_bpm("The RPCN connection was lost while synchronizing %0.").arg(name);
+			}
+
+			bool changed = false;
+
+			for (const auto& [id, timestamp] : server_trophies)
+			{
+				if (id < 0 || id >= static_cast<s32>(trophy_count) || timestamp < 0 || usr.GetTrophyUnlockState(id))
+				{
+					continue;
+				}
+
+				if (!usr.UnlockTrophy(id, static_cast<u64>(timestamp), static_cast<u64>(timestamp)))
+				{
+					return tr_bpm("Failed to apply trophy %0 received from RPCN for %1.").arg(id).arg(name);
+				}
+
+				changed = true;
+			}
+
+			if (changed && !usr.Save(tropusr_path))
+			{
+				return tr_bpm("Failed to save the synchronized local trophy data for %0.").arg(name);
+			}
+
+			gui_log.notice("Big Picture Mode: synchronized trophies of %s with RPCN (changed=%d)", communication_id, changed);
+			return {};
+		}
+
+		struct game_ref
+		{
+			std::string communication_id;
+			QString name;
+		};
+
+		struct sync_result
+		{
+			QString error; // Fatal error (connection), nothing was synchronized
+			QStringList failures;
+			usz synced = 0;
+		};
+
+		static void sync(window& win, std::vector<game_ref> games, bool all, std::function<void()> done)
+		{
+			if (s_in_progress)
+			{
+				win.show_message(tr_bpm("RPCN Trophy Synchronization"), tr_bpm("A trophy synchronization is already in progress."));
+				return;
+			}
+
+			if (const qint64 remaining = cooldown_remaining_ms(all))
+			{
+				win.show_message(tr_bpm("RPCN Trophy Synchronization"), tr_bpm("Please wait %0 second(s) before synchronizing trophies again.").arg((remaining + 999) / 1000));
+				return;
+			}
+
+			if (games.empty())
+			{
+				win.show_message(tr_bpm("RPCN Trophy Synchronization"), tr_bpm("There are no local trophy sets to synchronize."));
+				return;
+			}
+
+			if (!account_configured(win, tr_bpm("synchronizing trophies")))
+			{
+				return;
+			}
+
+			s_in_progress = true;
+			(all ? s_sync_all_cooldown : s_sync_single_cooldown).restart();
+
+			const usz count = games.size();
+			const QString single_name = count == 1 ? games[0].name : QString();
+
+			win.run_async<sync_result>(tr_bpm("Synchronizing trophies with RPCN..."), [games = std::move(games), user = Emu.GetUsr()]()
+			{
+				sync_result result;
+				const auto rpcn = rpcn::rpcn_client::get_instance(0);
+
+				if (result.error = connect_rpcn(rpcn); !result.error.isEmpty())
+				{
+					return result;
+				}
+
+				for (const game_ref& game : games)
+				{
+					if (QString error = sync_game(rpcn, user, game.communication_id, game.name); error.isEmpty())
+					{
+						result.synced++;
+					}
+					else
+					{
+						gui_log.error("Big Picture Mode: trophy sync failed: %s", error);
+						result.failures.push_back(std::move(error));
+
+						if (!rpcn->is_connected() || !rpcn->is_authentified())
+						{
+							break;
+						}
+					}
+				}
+
+				return result;
+			},
+			[&win, count, single_name, done = std::move(done)](sync_result result)
+			{
+				s_in_progress = false;
+
+				if (!result.error.isEmpty())
+				{
+					win.show_message(tr_bpm("Error Connecting to RPCN!"), result.error, true);
+					return;
+				}
+
+				if (done)
+				{
+					done();
+				}
+
+				if (count == 1)
+				{
+					if (result.failures.isEmpty())
+						win.show_message(tr_bpm("RPCN Trophy Synchronization"), tr_bpm("Trophies for %0 have been successfully synchronized with RPCN.").arg(single_name));
+					else
+						win.show_message(tr_bpm("Trophy Synchronization Failed"), result.failures.front(), true);
+					return;
+				}
+
+				QString summary = tr_bpm("Successfully synchronized %0 of %1 games with RPCN.").arg(result.synced).arg(count);
+
+				if (!result.failures.isEmpty())
+				{
+					constexpr qsizetype max_listed = 5;
+					summary += "\n\n" + result.failures.mid(0, max_listed).join('\n');
+
+					if (result.failures.size() > max_listed)
+					{
+						summary += "\n" + tr_bpm("...and %0 more").arg(result.failures.size() - max_listed);
+					}
+				}
+
+				win.show_message(tr_bpm("RPCN Trophy Synchronization"), summary, !result.failures.isEmpty());
+			});
+		}
+
+		static void delete_online(window& win, std::string communication_id, QString name)
+		{
+			if (!account_configured(win, tr_bpm("deleting online trophies")))
+			{
+				return;
+			}
+
+			const bool delete_all = communication_id.empty();
+			const QString note = tr_bpm("This only removes trophies stored on RPCN. Your local RPCS3 trophy data will not be deleted.\n\n"
+				"If trophy synchronization runs again, your local trophies may be uploaded to RPCN again.");
+			const QString question = delete_all
+				? tr_bpm("Are you sure you want to delete all trophies synchronized to RPCN for account \"%0\"?").arg(QString::fromStdString(g_cfg_rpcn.get_npid()))
+				: tr_bpm("Are you sure you want to delete the trophies synchronized to RPCN for:\n%0\n\nCommunication ID: %1").arg(name, QString::fromStdString(communication_id));
+
+			win.ask(tr_bpm("Delete Online Trophies"), question + "\n\n" + note, tr_bpm("Delete"), [&win, communication_id = std::move(communication_id), name = std::move(name), delete_all]()
+			{
+				win.run_async<QString>(tr_bpm("Deleting trophies from RPCN..."), [communication_id]()
+				{
+					const auto rpcn = rpcn::rpcn_client::get_instance(0);
+
+					if (QString error = connect_rpcn(rpcn); !error.isEmpty())
+					{
+						return error;
+					}
+
+					switch (rpcn->delete_trophies(communication_id))
+					{
+					case rpcn::ErrorType::NoError: return QString();
+					case rpcn::ErrorType::InvalidInput: return tr_bpm("Failed to delete RPCN trophies:\n%0").arg(tr_bpm("The communication ID is invalid."));
+					case rpcn::ErrorType::DbFail: return tr_bpm("Failed to delete RPCN trophies:\n%0").arg(tr_bpm("A database related error happened on the server."));
+					default: return tr_bpm("Failed to delete RPCN trophies:\n%0").arg(tr_bpm("An unknown error occurred."));
+					}
+				},
+				[&win, communication_id, name, delete_all](QString error)
+				{
+					if (!error.isEmpty())
+					{
+						win.show_message(tr_bpm("Trophy Deletion Failed"), error, true);
+						return;
+					}
+
+					win.show_message(tr_bpm("RPCN Trophies Deleted"), delete_all
+						? tr_bpm("All trophies synchronized to RPCN have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
+						: tr_bpm("The RPCN trophies for %0 (%1) have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
+							.arg(name, QString::fromStdString(communication_id)));
+				});
+			}, true);
+		}
+
+		static void add_items(window& win, std::vector<list_item>& items, const std::shared_ptr<trophy_game>& game, const std::vector<std::shared_ptr<trophy_game>>* all_games, std::function<void()> done)
+		{
+			items.push_back({ .label = tr_bpm("RPCN"), .is_header = true });
+
+			if (game)
+			{
+				list_item item;
+				item.label = tr_bpm("Sync This Game to RPCN");
+				item.description = tr_bpm("Uploads the trophies earned here to RPCN and downloads the ones earned elsewhere.");
+				item.value = []() { return blocked_reason(false); };
+				item.enabled = []() { return blocked_reason(false).isEmpty(); };
+				item.activate = [&win, game, done]()
+				{
+					sync(win, { { game->communication_id, game->name } }, false, done);
+				};
+				items.push_back(std::move(item));
+			}
+
+			if (all_games)
+			{
+				list_item item;
+				item.label = tr_bpm("Sync All to RPCN");
+				item.description = tr_bpm("Synchronizes the trophies of every game with RPCN. Can be used once every 5 minutes.");
+				item.value = []() { return blocked_reason(true); };
+				item.enabled = []() { return blocked_reason(true).isEmpty(); };
+				item.activate = [&win, all_games, done]()
+				{
+					std::vector<game_ref> refs;
+
+					for (const auto& g : *all_games)
+					{
+						refs.push_back({ g->communication_id, g->name });
+					}
+
+					sync(win, std::move(refs), true, done);
+				};
+				items.push_back(std::move(item));
+			}
+
+			if (game)
+			{
+				list_item item;
+				item.label = tr_bpm("Delete RPCN Trophies for This Game");
+				item.description = tr_bpm("Removes this game's trophies from RPCN. Your local trophies stay.");
+				item.is_danger = true;
+				item.activate = [&win, game]() { delete_online(win, game->communication_id, game->name); };
+				items.push_back(std::move(item));
+			}
+
+			if (all_games)
+			{
+				list_item item;
+				item.label = tr_bpm("Delete All Online Trophies");
+				item.description = tr_bpm("Removes all trophies of your account from RPCN. Your local trophies stay.");
+				item.is_danger = true;
+				item.activate = [&win]() { delete_online(win, {}, {}); };
+				items.push_back(std::move(item));
+			}
+		}
 	}
 
 	void trophies_page::on_enter()
@@ -275,12 +763,7 @@ namespace bpm
 
 	void trophies_page::reload()
 	{
-		if (!vfs::is_initialized() && Emu.IsStopped())
-		{
-			Emu.Init();
-		}
-
-		if (!vfs::is_initialized())
+		if (!init_trophy_vfs())
 		{
 			gui_log.error("Big Picture Mode: Cannot load trophies, the VFS is not available");
 			m_loading = false;
@@ -413,8 +896,8 @@ namespace bpm
 		}
 		case button::square:
 			play_ui_sound(ui_sound::accept);
-			reload();
-			break;
+			open_options();
+			return;
 		default:
 			break;
 		}
@@ -425,9 +908,50 @@ namespace bpm
 		}
 	}
 
+	void trophies_page::open_options()
+	{
+		const std::shared_ptr<trophy_game> game = m_selected < m_games.size() ? m_games[m_selected] : nullptr;
+		auto options = std::make_unique<list_page>(m_window, tr_bpm("Trophy Options"), game ? game->name : QString());
+
+		options->set_builder([this, game]()
+		{
+			std::vector<list_item> items;
+
+			items.push_back({ .label = tr_bpm("Trophies"), .is_header = true });
+
+			{
+				list_item item;
+				item.label = tr_bpm("Refresh");
+				item.description = tr_bpm("Reads the trophy data of all games again.");
+				item.activate = [this]() { reload(); };
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = tr_bpm("Sort by");
+				item.value = [this]() { return sort_name(); };
+				item.change = [this](int dir)
+				{
+					const int count = static_cast<int>(sort_mode::count);
+					m_sort = static_cast<sort_mode>(((static_cast<int>(m_sort) + dir) % count + count) % count);
+					sort();
+				};
+				make_dropdown(item, []() { return std::vector<QString>{ tr_bpm("Last earned"), tr_bpm("Name"), tr_bpm("Progress"), tr_bpm("Trophies earned") }; },
+					[this]() { return static_cast<int>(m_sort); });
+				items.push_back(std::move(item));
+			}
+
+			rpcn_sync::add_items(m_window, items, game, &m_games, [this]() { reload(); });
+			return items;
+		});
+
+		m_window.push_page(std::move(options));
+	}
+
 	std::vector<hint> trophies_page::hints() const
 	{
-		std::vector<hint> result{ { button::square, tr_bpm("Refresh") }, { button::triangle, tr_bpm("Sort: %0").arg(sort_name()) } };
+		std::vector<hint> result{ { button::square, tr_bpm("Options") }, { button::triangle, tr_bpm("Sort: %0").arg(sort_name()) } };
 
 		if (!m_games.empty())
 		{
@@ -599,12 +1123,7 @@ namespace bpm
 		: page(win)
 		, m_game(std::move(game))
 	{
-		std::stable_sort(m_game->trophies.begin(), m_game->trophies.end(), [](const trophy_entry& a, const trophy_entry& b) { return a.id < b.id; });
-		for (const trophy_entry& trophy : m_game->trophies)
-		{
-			QImage icon(trophy.icon_path);
-			m_icons.push_back(icon.isNull() ? icon : icon.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-		}
+		load_icons();
 
 		if (const auto settings = m_window.get_gui_settings())
 		{
@@ -618,6 +1137,30 @@ namespace bpm
 		}
 
 		apply();
+	}
+
+	void trophy_list_page::load_icons()
+	{
+		std::stable_sort(m_game->trophies.begin(), m_game->trophies.end(), [](const trophy_entry& a, const trophy_entry& b) { return a.id < b.id; });
+
+		m_icons.clear();
+
+		for (const trophy_entry& trophy : m_game->trophies)
+		{
+			QImage icon(trophy.icon_path);
+			m_icons.push_back(icon.isNull() ? icon : icon.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+		}
+	}
+
+	void trophy_list_page::reload_game()
+	{
+		// Update the shared entry, so the game list shows the new progress as well
+		if (auto fresh = load_trophy_game("/dev_hdd0/home/" + Emu.GetUsr() + "/trophy/", m_game->communication_id))
+		{
+			*m_game = std::move(*fresh);
+			load_icons();
+			apply();
+		}
 	}
 
 	QString trophy_list_page::sort_name() const
@@ -636,9 +1179,10 @@ namespace bpm
 		return {};
 	}
 
-	void trophy_list_page::apply()
+	void trophy_list_page::apply(bool keep_position)
 	{
 		const usz selected_index = m_selected < m_order.size() ? m_order[m_selected] : umax;
+		const usz selected_row = m_selected;
 		const auto& trophies = m_game->trophies;
 
 		m_order.clear();
@@ -707,6 +1251,12 @@ namespace bpm
 
 		std::stable_sort(m_order.begin(), m_order.end(), [&](usz a, usz b) { return m_descending ? less(b, a) : less(a, b); });
 
+		if (keep_position)
+		{
+			m_selected = m_order.empty() ? 0 : std::min(selected_row, m_order.size() - 1);
+			return;
+		}
+
 		m_selected = 0;
 		for (usz i = 0; i < m_order.size(); i++)
 		{
@@ -738,6 +1288,8 @@ namespace bpm
 					const int count = static_cast<int>(sort_mode::count);
 					m_sort = static_cast<sort_mode>(((static_cast<int>(m_sort) + dir) % count + count) % count);
 				};
+				make_dropdown(item, []() { return std::vector<QString>{ tr_bpm("Default"), tr_bpm("ID"), tr_bpm("Name"), tr_bpm("Type"), tr_bpm("Status"), tr_bpm("Time Unlocked"), tr_bpm("Trophy Set") }; },
+					[this]() { return static_cast<int>(m_sort); });
 				items.push_back(std::move(item));
 			}
 
@@ -783,6 +1335,7 @@ namespace bpm
 				items.push_back(std::move(item));
 			}
 
+			rpcn_sync::add_items(m_window, items, m_game, nullptr, [this]() { reload_game(); });
 			return items;
 		});
 
@@ -793,7 +1346,7 @@ namespace bpm
 	{
 		if (std::exchange(m_entered, true))
 		{
-			apply();
+			apply(true);
 		}
 	}
 
@@ -813,7 +1366,7 @@ namespace bpm
 			// Quick way to change the order
 			const int modes = static_cast<int>(sort_mode::count);
 			m_sort = static_cast<sort_mode>((static_cast<int>(m_sort) + 1) % modes);
-			apply();
+			apply(true);
 			play_ui_sound(ui_sound::cursor);
 			return;
 		}
@@ -830,6 +1383,7 @@ namespace bpm
 
 		if (before != m_selected)
 		{
+			m_selection_time = 0.0;
 			play_ui_sound(ui_sound::cursor);
 		}
 	}
@@ -842,6 +1396,7 @@ namespace bpm
 	void trophy_list_page::update(double dt)
 	{
 		m_scroll = approach(m_scroll, m_scroll_target, dt, 12.0);
+		m_selection_time += dt;
 	}
 
 	void trophy_list_page::paint(QPainter& p, const QSizeF& size)
@@ -951,16 +1506,28 @@ namespace bpm
 
 			if (m_game->has_groups)
 			{
-				const QString set = trophy.group.isEmpty() ? tr_bpm("Base Game") : tr_bpm("DLC: %0").arg(trophy.group);
-				const QString text = elide_text(p, chip_font, set.toUpper(), std::max(260.0, tw * 0.5));
-				const qreal cw = text_width(p, chip_font, text) + 24;
+				const QString set = (trophy.group.isEmpty() ? tr_bpm("Base Game") : trophy.group).toUpper();
+				const qreal max_text_w = std::max(260.0, tw * 0.5);
+				const qreal text_w = std::min(max_text_w, text_width(p, chip_font, set));
+				const qreal cw = text_w + 24;
 				const QRectF chip(tx + tw - cw, row.top() + 13, cw, 28);
 				p.setPen(Qt::NoPen);
 				p.setBrush(trophy.group.isEmpty() ? QColor(255, 255, 255, 30) : colors::deep_purple);
 				p.drawRoundedRect(chip, 14, 14);
-				p.setFont(chip_font);
-				p.setPen(trophy.group.isEmpty() ? dim : colors::text);
-				p.drawText(chip, Qt::AlignCenter | Qt::TextDontClip, text);
+				const QColor chip_color = trophy.group.isEmpty() ? dim : colors::text;
+				const QRectF text_rect = chip.adjusted(12, 0, -12, 0);
+
+				if (selected)
+				{
+					draw_marquee_text(p, text_rect, chip_font, set, chip_color, m_selection_time, Qt::AlignHCenter);
+				}
+				else
+				{
+					p.setFont(chip_font);
+					p.setPen(chip_color);
+					p.drawText(text_rect, Qt::AlignCenter | Qt::TextDontClip, elide_text(p, chip_font, set, text_rect.width()));
+				}
+
 				tw -= cw + 16;
 			}
 

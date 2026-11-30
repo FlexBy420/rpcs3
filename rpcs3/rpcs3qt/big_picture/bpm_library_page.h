@@ -6,6 +6,7 @@
 
 #include <QRectF>
 
+#include <array>
 #include <vector>
 
 namespace bpm
@@ -24,6 +25,7 @@ namespace bpm
 		qreal backdrop_dim() const override;
 		game_ptr focused_game() const override;
 		void on_library_changed() override;
+		bool at_top() const override;
 
 		struct filter
 		{
@@ -36,6 +38,8 @@ namespace bpm
 		std::vector<filter> filters() const;
 		QString current_filter() const { return m_filter; }
 		void set_filter(const QString& id);
+		bool category_shown(game_category category) const { return m_categories[static_cast<usz>(category)]; }
+		void set_category_shown(game_category category, bool shown);
 
 	private:
 		enum class sort_mode
@@ -48,7 +52,7 @@ namespace bpm
 
 		void rebuild(bool keep_position = false);
 		void select(s64 index);
-		std::vector<game_ptr> filtered(const QString& id) const;
+		std::vector<game_ptr> filtered(const QString& id, bool apply_categories = true) const;
 		QString filter_name(const QString& id) const;
 		QString sort_name() const;
 		QString layout_name() const;
@@ -61,6 +65,7 @@ namespace bpm
 		QRectF xmb_item_rect(qreal offset, qreal origin_x) const;
 
 		QString m_filter = QStringLiteral("all");
+		std::array<bool, static_cast<usz>(game_category::count)> m_categories{};
 		sort_mode m_sort = sort_mode::name;
 		library_layout m_layout = library_layout::grid;
 

@@ -2,6 +2,11 @@
 #include "bpm_game_menu.h"
 #include "bpm_trophies_page.h"
 #include "bpm_window.h"
+#include "bpm_dialog.h"
+#include "bpm_game_library.h"
+#include "bpm_list_page.h"
+#include "bpm_option_pages.h"
+#include "bpm_theme.h"
 
 #include "rpcs3qt/emu_settings.h"
 #include "Emu/System.h"
@@ -143,7 +148,161 @@ namespace bpm
 			}});
 		}
 
-		m_left.push_back({ .text = tr_bpm("Restart Game"), .icon = QStringLiteral("rotate-left-solid.png"), .activate = [this]()
+		m_left.push_back({ .text = tr_bpm("Savestates"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
+		{
+			open_savestates();
+		}});
+
+		m_left.push_back({ .text = tr_bpm("Settings"), .icon = QStringLiteral("settings.png"), .activate = [this]()
+		{
+			m_window.push_page(make_settings_hub_page(m_window, nullptr));
+		}});
+
+		m_left.push_back({ .text = tr_bpm("Power"), .icon = QStringLiteral("power-off-solid.png"), .activate = [this]()
+		{
+			open_power_menu();
+		}});
+	}
+
+	void game_menu_page::save_state()
+	{
+		const bool suspend_mode = g_cfg.savestate.suspend_emu.get();
+
+		gui_log.notice("Big Picture Mode: creating a savestate from the home menu (suspend=%d)", suspend_mode);
+
+		if (suspend_mode)
+		{
+			// The game is closed after the state was saved
+			m_window.exit_game(true);
+			return;
+		}
+
+		m_window.save_savestate_preview();
+
+		m_window.relaunch_game([]()
+		{
+			// Save, then continue from the new savestate
+			Emu.after_kill_callback = []() { Emu.Restart(true, false); };
+			Emu.SetContinuousMode(true);
+			Emu.Kill(false, true);
+		}, tr_bpm("Saving %0").arg(m_game ? m_game->title : QString()));
+	}
+
+	void game_menu_page::load_state(u32 save_index, const QString& text)
+	{
+		m_window.ask(text, tr_bpm("Load this savestate? Progress since then will be lost."), tr_bpm("Load"), [this, save_index]()
+		{
+			gui_log.notice("Big Picture Mode: loading savestate %d from the home menu", save_index);
+
+			m_window.relaunch_game([save_index]()
+			{
+				boot_current_game_savestate(false, save_index);
+			}, tr_bpm("Loading savestate of %0").arg(m_game ? m_game->title : QString()));
+		}, true);
+	}
+
+	void game_menu_page::open_savestates()
+	{
+		auto savestates = std::make_unique<list_page>(m_window, tr_bpm("Savestates"), m_game ? m_game->title : QString());
+
+		savestates->set_builder([this]()
+		{
+			std::vector<list_item> items;
+			const bool suspend_mode = g_cfg.savestate.suspend_emu.get();
+
+			{
+				list_item item;
+				item.label = suspend_mode ? tr_bpm("Save State and Exit") : tr_bpm("Save State");
+				item.description = suspend_mode
+					? tr_bpm("Saves the current state of the game and closes it. The game continues from here the next time it is started.")
+					: tr_bpm("Saves the current state of the game and continues playing.");
+				item.icon = load_ui_image(QStringLiteral("home/256/floppy-disk-solid.png"));
+				item.activate = [this]() { save_state(); };
+				items.push_back(std::move(item));
+			}
+
+			if (suspend_mode)
+			{
+				// Only one savestate is kept, it is loaded when the game is started again
+				return items;
+			}
+
+			items.push_back({ .label = tr_bpm("Load Savestate"), .is_header = true });
+
+			const u32 max_files = static_cast<u32>(std::min<u64>(g_cfg.savestate.max_files.get(), 50));
+
+			for (u32 save_index = 1; save_index <= max_files; save_index++)
+			{
+				if (!boot_current_game_savestate(true, save_index))
+				{
+					break;
+				}
+
+				const std::string path = get_savestate_file(Emu.GetTitleID(), Emu.GetBoot(), save_index);
+				const bool compatible = is_savestate_compatible(path);
+
+				fs::stat_t info{};
+				const QString saved = fs::get_stat(path, info) ? format_date_time(QDateTime::fromSecsSinceEpoch(info.mtime)) : QString();
+
+				const QString text = save_index == 1 ? tr_bpm("Load Last Savestate") : tr_bpm("Load Savestate %0 (Older)").arg(save_index);
+
+				list_item item;
+				item.label = text;
+				item.value = [saved]() { return saved; };
+				item.description = compatible
+					? (save_index == 1 ? tr_bpm("The newest savestate of this game.") : tr_bpm("Savestate %0, counted from the newest one.").arg(save_index))
+					: tr_bpm("This savestate was created by a different version of RPCS3 and can't be loaded.");
+				item.enabled = [compatible]() { return compatible; };
+
+				if (QImage preview(QString::fromStdString(game_library::savestate_preview_path(path))); !preview.isNull())
+				{
+					item.icon = preview.scaledToHeight(108, Qt::SmoothTransformation);
+				}
+				else
+				{
+					item.icon = load_ui_image(QStringLiteral("home/256/rotate-left-solid.png"));
+				}
+
+				item.activate = [this, save_index, text]() { load_state(save_index, text); };
+				items.push_back(std::move(item));
+			}
+
+			if (items.size() == 2)
+			{
+				items.push_back({ .label = tr_bpm("This game has no savestates yet."), .enabled = []() { return false; } });
+			}
+
+			return items;
+		});
+
+		m_window.push_page(std::move(savestates));
+	}
+
+	void game_menu_page::open_power_menu()
+	{
+		struct action
+		{
+			QString text;
+			std::function<void()> run;
+		};
+
+		std::vector<action> actions;
+
+		actions.push_back({ tr_bpm("Exit Game"), [this]()
+		{
+			m_window.ask(tr_bpm("Exit Game"), tr_bpm("Exit the game? Unsaved progress will be lost."), tr_bpm("Exit"), [this]()
+			{
+				m_window.exit_game(false);
+			}, true);
+		}});
+
+		actions.push_back({ tr_bpm("Save State and Exit"), [this]()
+		{
+			gui_log.notice("Big Picture Mode: saving and closing the game from the power menu");
+			m_window.exit_game(true);
+		}});
+
+		actions.push_back({ tr_bpm("Restart Game"), [this]()
 		{
 			m_window.ask(tr_bpm("Restart Game"), tr_bpm("Restart the game? Unsaved progress will be lost."), tr_bpm("Restart"), [this]()
 			{
@@ -158,21 +317,46 @@ namespace bpm
 			}, true);
 		}});
 
-		m_left.push_back({ .text = tr_bpm("Exit Game"), .icon = QStringLiteral("circle-left-solid.png"), .activate = [this]()
+		const auto system_power = [this](window::power_action action, const QString& title, const QString& question)
 		{
-			m_window.ask(tr_bpm("Exit Game"), tr_bpm("Exit the game? Unsaved progress will be lost."), tr_bpm("Exit"), [this]()
+			return [this, action, title, question]()
 			{
-				m_window.exit_game(false);
-			}, true);
-		}, .danger = true });
+				std::vector<dialog_button> buttons;
+				buttons.push_back({ tr_bpm("Cancel"), nullptr });
+				buttons.push_back({ tr_bpm("Don't Create Savestate"), [this, action]() { m_window.power_from_game(action, false); }, button_style::danger });
+				buttons.push_back({ tr_bpm("Create Savestate"), [this, action]() { m_window.power_from_game(action, true); } });
 
-		m_left.push_back({ .text = tr_bpm("Quit RPCS3"), .icon = QStringLiteral("power-off-solid.png"), .activate = [this]()
+				m_window.push_page(std::make_unique<message_dialog>(m_window, title, question + QStringLiteral("\n\n") + tr_bpm("Do you want to create a savestate of the game first?"), std::move(buttons), 0, ui_sound::error));
+			};
+		};
+
+		actions.push_back({ tr_bpm("Shut Down Computer"), system_power(window::power_action::shutdown, tr_bpm("Shut Down"), tr_bpm("Close the game, quit RPCS3 and shut down the computer?")) });
+		actions.push_back({ tr_bpm("Restart Computer"), system_power(window::power_action::restart, tr_bpm("Restart"), tr_bpm("Close the game, quit RPCS3 and restart the computer?")) });
+		actions.push_back({ tr_bpm("Sleep"), system_power(window::power_action::sleep, tr_bpm("Sleep"), tr_bpm("Put the computer to sleep?")) });
+
+		actions.push_back({ tr_bpm("Quit RPCS3"), [this]()
 		{
 			m_window.ask(tr_bpm("Quit RPCS3"), tr_bpm("Close the game and quit RPCS3? Unsaved progress will be lost."), tr_bpm("Quit"), [this]()
 			{
 				m_window.quit_from_game();
 			}, true);
-		}, .danger = true });
+		}});
+
+		actions.push_back({ tr_bpm("Cancel"), nullptr });
+
+		std::vector<QString> texts;
+		for (const action& a : actions)
+		{
+			texts.push_back(a.text);
+		}
+
+		m_window.push_page(std::make_unique<choice_dialog>(m_window, tr_bpm("Power"), std::move(texts), -1, [actions = std::move(actions)](int index)
+		{
+			if (index >= 0 && static_cast<usz>(index) < actions.size() && actions[index].run)
+			{
+				actions[index].run();
+			}
+		}));
 	}
 
 	void game_menu_page::setting_changed()
@@ -202,7 +386,6 @@ namespace bpm
 				.checked = [&node]() { return node.get(); } });
 		};
 
-		// Drop-downs cycle through their values with left/right (and confirm)
 		const auto choice = [this](const QString& text, cfg::_base& node)
 		{
 			const auto step = [this, &node](int delta)
@@ -224,7 +407,36 @@ namespace bpm
 				}
 			};
 
-			m_right.push_back({ .text = text, .activate = [step]() { step(1); }, .change = step, .value = [this, &node]() -> QString
+			const auto open = [this, text, &node]()
+			{
+				const std::vector<std::string> list = node.to_list();
+
+				if (list.empty())
+				{
+					return;
+				}
+
+				const auto settings = m_window.get_emu_settings();
+				std::vector<QString> names;
+
+				for (u32 i = 0; i < list.size(); i++)
+				{
+					names.push_back(settings ? QString::fromStdString(settings->GetLocalizedSetting(&node, i)) : QString::fromStdString(list[i]));
+				}
+
+				const auto it = std::find(list.cbegin(), list.cend(), node.to_string());
+				const int current = it == list.cend() ? -1 : static_cast<int>(it - list.cbegin());
+
+				m_window.push_page(std::make_unique<choice_dialog>(m_window, text, std::move(names), current, [this, &node, list](int index)
+				{
+					if (index >= 0 && static_cast<usz>(index) < list.size() && node.from_string(list[index], true))
+					{
+						setting_changed();
+					}
+				}));
+			};
+
+			m_right.push_back({ .text = text, .activate = open, .change = step, .value = [this, &node]() -> QString
 			{
 				const std::vector<std::string> list = node.to_list();
 				const std::string current = node.to_string();
@@ -239,7 +451,7 @@ namespace bpm
 				}
 
 				return QString::fromStdString(current);
-			}});
+			}, .dropdown = true });
 		};
 
 		const auto number = [this]<typename T>(const QString& text, T& node, s64 step, QString suffix, QString zero_text)
@@ -265,26 +477,9 @@ namespace bpm
 
 		const bool suspend_mode = g_cfg.savestate.suspend_emu.get();
 
-		m_right.push_back({ .text = suspend_mode ? tr_bpm("Save State and Exit") : tr_bpm("Save State"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this, suspend_mode]()
+		m_right.push_back({ .text = suspend_mode ? tr_bpm("Save State and Exit") : tr_bpm("Save State"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
 		{
-			gui_log.notice("Big Picture Mode: creating a savestate from the home menu (suspend=%d)", suspend_mode);
-
-			if (suspend_mode)
-			{
-				// The game is closed after the state was saved
-				m_window.exit_game(true);
-				return;
-			}
-
-			m_window.save_savestate_preview();
-
-			m_window.relaunch_game([]()
-			{
-				// Save, then continue from the new savestate
-				Emu.after_kill_callback = []() { Emu.Restart(true, false); };
-				Emu.SetContinuousMode(true);
-				Emu.Kill(false, true);
-			}, tr_bpm("Saving %0").arg(m_game ? m_game->title : QString()));
+			save_state();
 		}});
 
 		for (u32 save_index = 1; !suspend_mode && save_index <= 4; save_index++)
@@ -298,15 +493,7 @@ namespace bpm
 
 			m_right.push_back({ .text = text, .icon = QStringLiteral("rotate-left-solid.png"), .activate = [this, save_index, text]()
 			{
-				m_window.ask(text, tr_bpm("Load this savestate? Progress since then will be lost."), tr_bpm("Load"), [this, save_index]()
-				{
-					gui_log.notice("Big Picture Mode: loading savestate %d from the home menu", save_index);
-
-					m_window.relaunch_game([save_index]()
-					{
-						boot_current_game_savestate(false, save_index);
-					}, tr_bpm("Loading savestate of %0").arg(m_game ? m_game->title : QString()));
-				}, true);
+				load_state(save_index, text);
 			}});
 		}
 
@@ -631,9 +818,26 @@ namespace bpm
 				p.drawEllipse(QPointF(on ? track.right() - 15 : track.left() + 15, cy), 11, 11);
 				right -= 60 + 20;
 			}
+			else if (e.value && e.dropdown)
+			{
+				const QString value = e.value();
+				p.setFont(value_font);
+				const QString elided = elide_text(p, value_font, value, rect.width() * 0.45);
+				const qreal value_w = text_width(p, value_font, elided);
+				const QRectF box(right - value_w - 62, cy - 21, value_w + 62, 42);
+				p.setPen(Qt::NoPen);
+				p.setBrush(focus > 0.5 ? QColor(0x3A, 0x44, 0x80) : QColor(0x2E, 0x36, 0x66));
+				p.drawRoundedRect(box, 5, 5);
+				p.setPen(focus > 0.5 ? fg : colors::text);
+				p.drawText(QRectF(box.left() + 16, box.top(), value_w + 4, box.height()), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, elided);
+				p.setPen(Qt::NoPen);
+				p.setBrush(focus > 0.5 ? fg : colors::text);
+				const qreal ax = box.right() - 22;
+				p.drawPolygon(QPolygonF({ QPointF(ax - 7, cy - 4), QPointF(ax + 7, cy - 4), QPointF(ax, cy + 5) }));
+				right = box.left() - 16;
+			}
 			else if (e.value)
 			{
-				// Value between arrows, like a spin box
 				const QString value = e.value();
 				p.setFont(value_font);
 				const qreal value_w = text_width(p, value_font, value);

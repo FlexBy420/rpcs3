@@ -19,6 +19,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class emu_settings;
@@ -83,9 +84,21 @@ namespace bpm
 		void save_savestate_preview();
 		void quit_from_game();
 
+		enum class power_action
+		{
+			shutdown,
+			sleep,
+			restart,
+		};
+
+		void open_power_menu();
+		void system_power(power_action action);
+		void power_from_game(power_action action, bool savestate);
+
 		void open_pad_settings(const game_ptr& game);
 		void restart_input();
 
+		QPixmap movie_frame(const game_ptr& game, const QPixmap& base) const;
 		void draw_game_icon(QPainter& p, const QRectF& rect, const game_ptr& game, bool allow_movie);
 		void draw_game_art(QPainter& p, const QRectF& rect, const game_ptr& game, qreal focus, bool allow_movie);
 
@@ -128,6 +141,7 @@ namespace bpm
 		void emu_settings_changed();
 		void user_changed();
 		void request_update_check();
+		void request_language_change(const QString& code);
 
 	protected:
 		bool eventFilter(QObject* watched, QEvent* event) override;
@@ -136,6 +150,7 @@ namespace bpm
 		void keyPressEvent(QKeyEvent* event) override;
 		void keyReleaseEvent(QKeyEvent* event) override;
 		void closeEvent(QCloseEvent* event) override;
+		void changeEvent(QEvent* event) override;
 		void resizeEvent(QResizeEvent* event) override;
 
 	private:
@@ -161,6 +176,7 @@ namespace bpm
 		};
 
 		void tick();
+		void build_menu();
 		void on_button(button btn, bool is_repeat);
 		void dispatch_button(button btn, bool is_repeat);
 		void set_state(state new_state);
@@ -227,6 +243,7 @@ namespace bpm
 
 		std::vector<std::unique_ptr<page>> m_pages;
 		std::vector<std::unique_ptr<page>> m_closed_pages;
+		u32 m_button_depth = 0; // on_button is running, m_closed_pages must not be destroyed
 		qreal m_page_anim = 1.0;
 
 		state m_state = state::main;
@@ -257,6 +274,7 @@ namespace bpm
 		cfg_mode m_launch_mode = cfg_mode::custom;
 		std::string m_launch_savestate;
 		bool m_boot_requested = false;
+		bool m_boot_blocking = false;
 		bool m_compile_only = false;
 		bool m_compile_canceled = false;
 		bool m_compile_cancel_sent = false;
@@ -280,6 +298,7 @@ namespace bpm
 		QString m_loading_text;
 		QPixmap m_game_frame;
 		bool m_quit_after_game = false;
+		std::optional<power_action> m_power_after_game;
 
 		bool m_shader_skip_available = false;
 		bool m_skip_key_held = false;
@@ -304,5 +323,6 @@ namespace bpm
 		bool m_controller_connected = false;
 		bool m_play_movies = true;
 		bool m_play_music = true;
+		bool m_media_fade_in = true;
 	};
 }

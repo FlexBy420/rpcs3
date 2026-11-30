@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bpm_page.h"
+#include "bpm_game_library.h"
 
 #include <QImage>
 #include <QDateTime>
@@ -41,6 +42,8 @@ namespace bpm
 	};
 
 	std::shared_ptr<trophy_game> load_trophy_game(const std::string& trophy_dir, const std::string& name);
+	std::shared_ptr<trophy_game> load_trophy_game_of(const GameInfo& info, const std::string& user);
+	bool init_trophy_vfs();
 
 	class trophies_page : public page
 	{
@@ -54,6 +57,7 @@ namespace bpm
 		std::vector<hint> hints() const override;
 		qreal backdrop_dim() const override { return 0.6; }
 		void on_library_changed() override;
+		bool at_top() const override { return m_selected == 0; }
 
 	private:
 		enum class sort_mode
@@ -67,6 +71,7 @@ namespace bpm
 
 		void reload();
 		void sort();
+		void open_options();
 		QString sort_name() const;
 
 		std::vector<std::shared_ptr<trophy_game>> m_games;
@@ -107,7 +112,9 @@ namespace bpm
 		};
 
 	private:
-		void apply();
+		void load_icons();
+		void reload_game();
+		void apply(bool keep_position = false);
 		void open_options();
 		QString sort_name() const;
 
@@ -119,6 +126,7 @@ namespace bpm
 		qreal m_scroll_target = 0.0;
 		bool m_reveal_hidden = false;
 		bool m_entered = false;
+		double m_selection_time = 0.0;
 
 		sort_mode m_sort = sort_mode::standard;
 		bool m_descending = false;

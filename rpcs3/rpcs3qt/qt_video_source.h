@@ -30,6 +30,8 @@ public:
 	void set_active(bool active) override;
 	bool get_active() const override { return m_active; }
 
+	void set_fade_in(bool fade_in);
+
 	void start_movie_timer();
 	void start_movie();
 	void stop_movie();
@@ -57,6 +59,7 @@ protected:
 	QString m_audio_path;
 	u32 m_audio_instance_index = 0;
 	u32 m_video_timer_timeout_ms = 0;
+	bool m_fade_in = true;
 	std::string m_iso_path; // path of the source archive
 	QByteArray m_video_data{};
 	QImage m_image{};

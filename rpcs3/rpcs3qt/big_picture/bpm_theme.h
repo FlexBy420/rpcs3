@@ -129,6 +129,7 @@ namespace bpm
 	void draw_pixmap_cover(QPainter& p, const QRectF& rect, const QPixmap& pixmap);
 
 	void draw_text_shadowed(QPainter& p, const QRectF& rect, int flags, const QString& text, const QColor& color);
+	void draw_marquee_text(QPainter& p, const QRectF& rect, const QFont& f, const QString& text, const QColor& color, double time, Qt::Alignment align = Qt::AlignLeft);
 	qreal text_width(const QPainter& p, const QFont& f, const QString& text);
 	qreal text_height(const QPainter& p, const QFont& f, const QString& text, qreal width);
 	QString elide_text(const QPainter& p, const QFont& f, const QString& text, qreal width, Qt::TextElideMode mode = Qt::ElideRight);

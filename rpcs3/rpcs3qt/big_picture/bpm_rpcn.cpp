@@ -353,6 +353,21 @@ namespace bpm
 
 					np::is_ipv6_supported(np::IPV6_SUPPORT::IPV6_UNKNOWN);
 				};
+				make_dropdown(item, []()
+				{
+					std::vector<QString> names;
+					for (const auto& [desc, h] : g_cfg_rpcn.get_hosts()) names.push_back(QString::fromStdString(desc));
+					return names;
+				}, []()
+				{
+					const auto hosts = g_cfg_rpcn.get_hosts();
+					const std::string host = g_cfg_rpcn.get_host();
+					for (usz i = 0; i < hosts.size(); i++)
+					{
+						if (hosts[i].second == host) return static_cast<int>(i);
+					}
+					return 0;
+				});
 				items.push_back(std::move(item));
 			}
 
