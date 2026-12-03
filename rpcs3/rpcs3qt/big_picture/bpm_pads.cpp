@@ -404,7 +404,7 @@ namespace bpm
 
 			cfg_player& player() const { return *g_cfg_input.player[m_player]; }
 
-			static constexpr double exit_hold_time = 2.0;
+			static constexpr double exit_hold_time = 5.0;
 
 			void start_test()
 			{
@@ -687,9 +687,9 @@ namespace bpm
 					const QRectF bar = map_rect(QRectF(x, -46, 48, 16));
 					qreal value = live ? std::clamp(m_live_values[preview_index] / static_cast<qreal>(std::max<u32>(1, m_handler->trigger_max)), 0.0, 1.0) : 0.0;
 
-					if (live)
+					if (live && m_live_values[preview_index] <= 0)
 					{
-						value = std::max(value, pressed(player().config.*entry));
+						value = pressed(player().config.*entry);
 					}
 
 					p.setPen(Qt::NoPen);
@@ -783,9 +783,14 @@ namespace bpm
 
 				p.drawText(status_rect, Qt::AlignCenter, status);
 
-				if (m_testing && has_motion_preview())
+				if (m_testing)
 				{
-					paint_motion(p, QPointF(origin.x() + draw_size.width() + 70, origin.y() + 30));
+					paint_sticks(p, QPointF(origin.x() - 70 - 300, origin.y() + 30));
+
+					if (has_motion_preview())
+					{
+						paint_motion(p, QPointF(origin.x() + draw_size.width() + 70, origin.y() + 30));
+					}
 				}
 
 				p.restore();
@@ -854,6 +859,112 @@ namespace bpm
 					{
 						m_motion_live = false;
 					}, m_motion_values, sensors);
+			}
+
+			void paint_sticks(QPainter& p, const QPointF& top_left)
+			{
+				if (!has_preview())
+				{
+					return;
+				}
+
+				constexpr qreal width = 300.0;
+				constexpr qreal size = 136.0;
+				const QColor deadzone_color(230, 70, 70);
+				const QColor anti_deadzone_color(80, 200, 100);
+				const QColor ingame_color(255, 90, 90);
+				const bool live = m_live_connected;
+				const qreal thumb_max = std::max<u32>(1, m_handler->thumb_max);
+
+				p.save();
+				p.setRenderHint(QPainter::Antialiasing, true);
+
+				p.setFont(make_font(20, QFont::Bold, 1.0));
+				p.setPen(colors::text_dim);
+				p.drawText(QRectF(top_left.x(), top_left.y(), width, 32), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Sticks").toUpper());
+
+				const auto stick = [&](qreal x0, const QString& label, int x, int y, u32 deadzone, u32 anti_deadzone, u32 squircle, u32 multiplier_percent)
+				{
+					const qreal radius = size / 2.0 * 0.9;
+					const QPointF c(x0 + size / 2.0, top_left.y() + 44 + size / 2.0);
+					const qreal multiplier = multiplier_percent / 100.0;
+
+					// The squircle of the DualShock 3's range
+					QPainterPath squircle_path;
+					squircle_path.addRoundedRect(QRectF(c.x() - radius, c.y() - radius, radius * 2, radius * 2), 5, 5, Qt::SizeMode::RelativeSize);
+					p.setPen(QPen(QColor(255, 255, 255, 60), 1.5));
+					p.setBrush(QColor(255, 255, 255, 18));
+					p.drawPath(squircle_path);
+
+					// The range of the stick
+					p.setBrush(Qt::NoBrush);
+					p.setPen(QPen(QColor(255, 255, 255, 150), 1.5));
+					p.drawEllipse(c, radius, radius);
+
+					const qreal dz = radius * std::min<qreal>(deadzone / thumb_max, 1.0);
+					const qreal adz = radius * std::min<qreal>(anti_deadzone / thumb_max, 1.0);
+					p.setPen(QPen(deadzone_color, 1.5));
+					p.drawEllipse(c, dz, dz);
+					p.setPen(QPen(anti_deadzone_color, 1.5));
+					p.drawEllipse(c, adz, adz);
+
+					if (live)
+					{
+						// The position the game gets after the deadzones and the squircle
+						const u16 normal_x = m_handler->NormalizeStickInput(static_cast<u16>(std::abs(x)), deadzone, multiplier_percent, true);
+						const u16 normal_y = m_handler->NormalizeStickInput(static_cast<u16>(std::abs(y)), deadzone, multiplier_percent, true);
+						u16 real_x = 0;
+						u16 real_y = 0;
+						f32 angle = 0.0f;
+						f32 distance = 0.0f;
+						m_handler->convert_stick_values(real_x, real_y, x >= 0 ? normal_x : -normal_x, y >= 0 ? normal_y : -normal_y, deadzone, anti_deadzone, squircle, angle, distance);
+
+						constexpr qreal real_max = 126.0;
+						const QPointF ingame(c.x() + std::clamp(radius * (real_x - real_max) / real_max, -radius, radius), c.y() + std::clamp(radius * -(real_y - real_max) / real_max, -radius, radius));
+						const QPointF raw(c.x() + std::clamp(radius * x * multiplier / thumb_max, -radius, radius), c.y() + std::clamp(radius * -y * multiplier / thumb_max, -radius, radius));
+
+						p.setPen(Qt::NoPen);
+						p.setBrush(colors::blueberry);
+						p.drawEllipse(raw, 7, 7);
+						p.setBrush(ingame_color);
+						p.drawEllipse(ingame, 4, 4);
+					}
+
+					p.setFont(make_font(18, QFont::DemiBold));
+					p.setPen(colors::text);
+					p.drawText(QRectF(x0, top_left.y() + 44 + size + 6, size, 28), Qt::AlignCenter, label);
+				};
+
+				const cfg_pad& cfg = player().config;
+				const int lx = live ? m_live_values[2] : 0;
+				const int ly = live ? m_live_values[3] : 0;
+				const int rx = live ? m_live_values[4] : 0;
+				const int ry = live ? m_live_values[5] : 0;
+
+				stick(top_left.x(), QCoreApplication::translate("bpm", "Left Stick"), lx, ly, cfg.lstickdeadzone, cfg.lstick_anti_deadzone, cfg.lpadsquircling, cfg.lstickmultiplier);
+				stick(top_left.x() + width - size, QCoreApplication::translate("bpm", "Right Stick"), rx, ry, cfg.rstickdeadzone, cfg.rstick_anti_deadzone, cfg.rpadsquircling, cfg.rstickmultiplier);
+
+				// Legend
+				const QFont legend_font = make_font(16);
+				qreal ly_text = top_left.y() + 44 + size + 44;
+
+				const auto legend = [&](const QColor& color, const QString& text, bool dot)
+				{
+					p.setPen(dot ? Qt::NoPen : QPen(color, 2.0));
+					p.setBrush(dot ? color : Qt::NoBrush);
+					p.drawEllipse(QPointF(top_left.x() + 8, ly_text + 12), 6, 6);
+					p.setFont(legend_font);
+					p.setPen(colors::text_dim);
+					p.drawText(QRectF(top_left.x() + 24, ly_text, width - 24, 24), Qt::AlignLeft | Qt::AlignVCenter, text);
+					ly_text += 26;
+				};
+
+				legend(colors::blueberry, QCoreApplication::translate("bpm", "Stick position"), true);
+				legend(ingame_color, QCoreApplication::translate("bpm", "Position in the game"), true);
+				legend(deadzone_color, QCoreApplication::translate("bpm", "Deadzone"), false);
+				legend(anti_deadzone_color, QCoreApplication::translate("bpm", "Anti-deadzone"), false);
+
+				p.restore();
 			}
 
 			void paint_motion(QPainter& p, const QPointF& top_left)
@@ -1305,15 +1416,25 @@ namespace bpm
 				{
 					return std::clamp((static_cast<qreal>((player().config.*member).get()) - min) / std::max<qreal>(1.0, max - min), 0.0, 1.0);
 				};
-				item.change = [this, member, min, max, step](int dir)
+				const s64 fine = max - min <= 4096 ? 1 : std::max<s64>(1, step / 10);
+
+				const auto apply_step = [this, member, min, max](int dir, s64 size)
 				{
 					auto& entry = player().config.*member;
 					const s64 value = static_cast<s64>(entry.get());
 
 					// Snap to the step size
-					const s64 next = static_cast<s64>(std::round((value + dir * step) / static_cast<f64>(step))) * step;
+					const s64 next = static_cast<s64>(std::round((value + dir * size) / static_cast<f64>(size))) * size;
 					entry.set(static_cast<u64>(std::clamp(next, min, max)));
 				};
+
+				item.change = [apply_step, fine](int dir) { apply_step(dir, fine); };
+
+				if (step > fine)
+				{
+					item.change_coarse = [apply_step, step](int dir) { apply_step(dir, step); };
+				}
+
 				return item;
 			}
 

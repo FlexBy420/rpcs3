@@ -417,6 +417,9 @@
     <ClCompile Include="rpcs3qt\big_picture\bpm_details_page.cpp">
       <Filter>Gui\big picture</Filter>
     </ClCompile>
+    <ClCompile Include="rpcs3qt\big_picture\bpm_cover_database.cpp">
+      <Filter>Gui\big picture</Filter>
+    </ClCompile>
     <ClCompile Include="rpcs3qt\big_picture\bpm_game_library.cpp">
       <Filter>Gui\big picture</Filter>
     </ClCompile>
@@ -1671,6 +1674,9 @@
       <Filter>Gui\big picture</Filter>
     </ClInclude>
     <ClInclude Include="rpcs3qt\big_picture\bpm_rpcn.h">
+      <Filter>Gui\big picture</Filter>
+    </ClInclude>
+    <ClInclude Include="rpcs3qt\big_picture\bpm_cover_database.h">
       <Filter>Gui\big picture</Filter>
     </ClInclude>
     <ClInclude Include="rpcs3qt\big_picture\bpm_screenshots_page.h">

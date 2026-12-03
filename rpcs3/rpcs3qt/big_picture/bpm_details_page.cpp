@@ -586,26 +586,37 @@ namespace bpm
 
 		// Info chips
 		{
-			QStringList chips;
-			chips << m_game->serial;
-			if (const std::string version = m_game->info->GetGameVersion(); !version.empty() && version != "N/A") chips << QCoreApplication::translate("bpm", "Version %0").arg(QString::fromStdString(version));
-			if (!m_game->info->localized_category.isEmpty()) chips << m_game->info->localized_category;
-			if (m_game->info->is_iso_file) chips << QStringLiteral("ISO");
-			if (fs::is_file(rpcs3::utils::get_custom_config_path(m_game->info->serial))) chips << QCoreApplication::translate("bpm", "Custom configuration");
-			if (m_game->info->has_custom_pad_config) chips << QCoreApplication::translate("bpm", "Custom gamepad configuration");
+			std::vector<std::pair<QString, QImage>> chips;
+			chips.emplace_back(m_game->serial, QImage());
+			if (const std::string version = m_game->info->GetGameVersion(); !version.empty() && version != "N/A") chips.emplace_back(QCoreApplication::translate("bpm", "Version %0").arg(QString::fromStdString(version)), QImage());
+
+			// Disc or digital
+			if (!m_game->info->localized_category.isEmpty())
+			{
+				QImage icon;
+				if (m_game->category == game_category::disc) icon = game_library::badge_icon(QStringLiteral("rom"), colors::text);
+				else if (m_game->category == game_category::hdd) icon = game_library::badge_icon(QStringLiteral("psn"), colors::text);
+				chips.emplace_back(m_game->info->localized_category, icon);
+			}
+
+			if (m_game->info->is_iso_file) chips.emplace_back(QStringLiteral("ISO"), QImage());
+			if (fs::is_file(rpcs3::utils::get_custom_config_path(m_game->info->serial))) chips.emplace_back(QCoreApplication::translate("bpm", "Custom configuration"), QImage());
+			if (m_game->info->has_custom_pad_config) chips.emplace_back(QCoreApplication::translate("bpm", "Custom gamepad configuration"), QImage());
 
 			for (const QString& collection : lib.collections())
 			{
-				if (lib.in_collection(collection, m_game)) chips << collection;
+				if (lib.in_collection(collection, m_game)) chips.emplace_back(collection, QImage());
 			}
 
 			const QFont chip_font = make_font(19, QFont::DemiBold);
 			p.setFont(chip_font);
 
 			qreal cx = x;
-			const auto chip = [&](const QString& text, const QColor& back_color)
+			const auto chip = [&](const QString& text, const QColor& back_color, const QImage& icon = QImage())
 			{
-				const qreal cw = text_width(p, chip_font, text) + 32;
+				constexpr qreal icon_h = 22.0;
+				const qreal icon_w = icon.isNull() ? 0.0 : icon_h * icon.width() / std::max(1, icon.height());
+				const qreal cw = text_width(p, chip_font, text) + 32 + (icon.isNull() ? 0.0 : icon_w + 10);
 
 				if (cx + cw > x + w)
 				{
@@ -619,7 +630,17 @@ namespace bpm
 				// Dark text on bright chips (e.g. the yellow "Ingame" status)
 				const bool bright = back_color.lightnessF() > 0.6;
 				p.setPen(bright ? colors::deepest_midnight : colors::text);
-				p.drawText(QRectF(cx, y, cw, 38), Qt::AlignCenter | Qt::TextDontClip, text);
+
+				if (icon.isNull())
+				{
+					p.drawText(QRectF(cx, y, cw, 38), Qt::AlignCenter | Qt::TextDontClip, text);
+				}
+				else
+				{
+					p.drawImage(QRectF(cx + 16, y + (38 - icon_h) / 2, icon_w, icon_h), icon);
+					p.drawText(QRectF(cx + 16 + icon_w + 10, y, cw - 32 - icon_w - 10, 38), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, text);
+				}
+
 				cx += cw + 12;
 			};
 
@@ -635,9 +656,20 @@ namespace bpm
 				chip(QCoreApplication::translate("bpm", "Update available: %0").arg(latest), colors::peach);
 			}
 
-			for (const QString& text : chips)
+			// Region of the game
+			if (const QString region = game_library::region_code(m_game->serial); !region.isEmpty())
 			{
-				chip(text, colors::midnight);
+				chip(game_library::region_name(region), colors::midnight, game_library::badge_icon(region));
+			}
+
+			if (game_library::supports_move(m_game))
+			{
+				chip(QCoreApplication::translate("game_list_frame", "PlayStation Move"), colors::midnight, game_library::badge_icon(QStringLiteral("psmove"), colors::text));
+			}
+
+			for (const auto& [text, icon] : chips)
+			{
+				chip(text, colors::midnight, icon);
 			}
 
 			y += 80;

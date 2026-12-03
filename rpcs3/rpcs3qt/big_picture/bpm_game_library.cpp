@@ -19,13 +19,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLinearGradient>
 #include <QPainter>
-#include <QPainterPath>
-#include <QRadialGradient>
 #include <QtConcurrent>
 
 #include <algorithm>
+#include <mutex>
 
 LOG_CHANNEL(gui_log, "GUI");
 
@@ -33,7 +31,7 @@ namespace bpm
 {
 	// Aspect ratio
 	static constexpr qreal cover_aspect = 928.0 / 1080.0;
-	static constexpr qreal cover_3d_aspect = 760.0 / 1000.0;
+	static constexpr qreal cover_3d_aspect = 970.0 / 1345.0; // The case template
 	static constexpr qreal icon_aspect = 320.0 / 176.0;
 
 	static game_category get_game_category(const std::string& category)
@@ -92,6 +90,69 @@ namespace bpm
 	std::string game_library::user_cover_dir()
 	{
 		return rpcs3::utils::get_data_dir() + "covers/";
+	}
+
+	QString game_library::region_code(const QString& serial)
+	{
+		if (serial.size() < 3)
+		{
+			return {};
+		}
+
+		switch (serial[2].toUpper().unicode())
+		{
+		case 'E': return QStringLiteral("EU"); // Europe
+		case 'U': return QStringLiteral("US"); // America
+		case 'A': return QStringLiteral("AS"); // Asia
+		case 'J': return QStringLiteral("JP"); // Japan
+		case 'H': return QStringLiteral("HK"); // Hong Kong
+		case 'K': return QStringLiteral("KR"); // South Korea
+		case 'I':
+		case 'T': return QStringLiteral("IN"); // International, MRTC
+		default: return {};
+		}
+	}
+
+	QString game_library::region_name(const QString& code)
+	{
+		if (code == QStringLiteral("EU")) return QCoreApplication::translate("bpm", "Europe");
+		if (code == QStringLiteral("US")) return QCoreApplication::translate("bpm", "America");
+		if (code == QStringLiteral("AS")) return QCoreApplication::translate("bpm", "Asia");
+		if (code == QStringLiteral("JP")) return QCoreApplication::translate("bpm", "Japan");
+		if (code == QStringLiteral("HK")) return QCoreApplication::translate("bpm", "Hong Kong");
+		if (code == QStringLiteral("KR")) return QCoreApplication::translate("bpm", "South Korea");
+		if (code == QStringLiteral("IN")) return QCoreApplication::translate("bpm", "International");
+		return {};
+	}
+
+	bool game_library::supports_move(const game_ptr& game)
+	{
+		return game && game->info && (game->info->attr & 0x800000);
+	}
+
+	QImage game_library::badge_icon(const QString& name, const QColor& tint)
+	{
+		static std::map<std::pair<QString, QRgb>, QImage> s_cache;
+
+		const auto key = std::make_pair(name, tint.isValid() ? tint.rgba() : 0u);
+
+		if (const auto it = s_cache.find(key); it != s_cache.cend())
+		{
+			return it->second;
+		}
+
+		QImage image = load_ui_image(QStringLiteral("compat/") + name + QStringLiteral(".png"));
+
+		if (!image.isNull() && tint.isValid())
+		{
+			image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+			QPainter p(&image);
+			p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+			p.fillRect(image.rect(), tint);
+		}
+
+		s_cache.emplace(key, image);
+		return image;
 	}
 
 	static const char* cover_file_name(cover_side side)
@@ -183,93 +244,102 @@ namespace bpm
 		return image.copy(0, (image.height() - h) / 2, image.width(), h);
 	}
 
-	// Renders a Blu-ray game case in perspective from a front cover
-	static QImage render_box_3d(const QImage& front, const QImage& spine)
-	{
-		constexpr int out_w = 760;
-		constexpr int out_h = 1000;
+	static constexpr qreal case_template_w = 970.0;
+	static constexpr qreal case_template_h = 1345.0;
+	static const QPolygonF case_template_front({ QPointF(75, 119.5), QPointF(936.5, 197), QPointF(936, 1218), QPointF(75, 1300) });
+	static const QPolygonF case_template_spine({ QPointF(11, 134.5), QPointF(75, 119.5), QPointF(75, 1300), QPointF(11, 1294) });
 
-		QImage out(out_w, out_h, QImage::Format_ARGB32_Premultiplied);
+	// The template is read once and again after a new one was downloaded. It's used by the worker threads.
+	static std::mutex s_case_template_mutex;
+	static QImage s_case_template;
+	static bool s_case_template_loaded = false;
+
+	static QImage case_template()
+	{
+		std::lock_guard lock(s_case_template_mutex);
+
+		if (!std::exchange(s_case_template_loaded, true))
+		{
+			s_case_template = {};
+
+			for (const char* ext : { ".png", ".webp", ".jpg" })
+			{
+				if (QImage tpl(QString::fromStdString(game_library::user_cover_dir()) + "_case_template" + QString::fromLatin1(ext)); !tpl.isNull())
+				{
+					s_case_template = tpl.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+					break;
+				}
+			}
+		}
+
+		return s_case_template;
+	}
+
+	static void reload_case_template()
+	{
+		std::lock_guard lock(s_case_template_mutex);
+		s_case_template_loaded = false;
+	}
+
+	static QPolygonF grow_quad(const QPolygonF& quad, qreal amount)
+	{
+		QPointF center;
+		for (const QPointF& pt : quad) center += pt;
+		center /= quad.size();
+
+		QPolygonF result;
+		for (const QPointF& pt : quad)
+		{
+			const QPointF d = pt - center;
+			const qreal len = std::hypot(d.x(), d.y());
+			result << (len > 0 ? pt + d / len * amount : pt);
+		}
+		return result;
+	}
+
+	static void draw_into_quad(QPainter& p, const QImage& image, const QPolygonF& quad)
+	{
+		QTransform t;
+		if (QTransform::quadToQuad(QPolygonF(QRectF(image.rect())), quad, t))
+		{
+			p.save();
+			p.setTransform(t, true);
+			p.drawImage(QPointF(0, 0), image);
+			p.restore();
+		}
+	}
+
+	// Puts the cover into the case template
+	static QImage render_box_template(const QImage& tpl, const QImage& front, const QImage& spine)
+	{
+		QImage out(tpl.size(), QImage::Format_ARGB32_Premultiplied);
 		out.fill(Qt::transparent);
 
 		QPainter p(&out);
 		p.setRenderHint(QPainter::Antialiasing, true);
 		p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+		p.scale(tpl.width() / case_template_w, tpl.height() / case_template_h);
 
-		// The case is turned a little to the right, so the spine is visible on the left
-		const QPolygonF front_quad({ QPointF(150, 40), QPointF(720, 78), QPointF(720, 882), QPointF(150, 920) });
-		const QPolygonF spine_quad({ QPointF(92, 62), QPointF(150, 40), QPointF(150, 920), QPointF(92, 898) });
+		// Spine. Without a picture of it, the edge of the front is used and darkened
+		const QImage strip = spine.isNull() ? front.copy(0, 0, std::max(1, front.width() / 40), front.height()) : spine;
+		draw_into_quad(p, strip, grow_quad(case_template_spine, 2.5));
 
-		// Shadow on the floor
+		if (spine.isNull())
 		{
-			QRadialGradient shadow(QPointF(430, 930), 360);
-			shadow.setColorAt(0.0, QColor(0, 0, 0, 120));
-			shadow.setColorAt(1.0, QColor(0, 0, 0, 0));
-			p.save();
-			p.translate(430, 930);
-			p.scale(1.0, 0.12);
-			p.translate(-430, -930);
 			p.setPen(Qt::NoPen);
-			p.setBrush(shadow);
-			p.drawEllipse(QPointF(430, 930), 360, 360);
-			p.restore();
+			p.setBrush(QColor(0, 0, 0, 140));
+			p.drawPolygon(case_template_spine);
 		}
 
-		{
-			QTransform t;
-			const QImage strip = spine.isNull() ? front.copy(0, 0, std::max(1, front.width() / 40), front.height()) : spine;
+		draw_into_quad(p, front, grow_quad(case_template_front, 2.5));
 
-			if (QTransform::quadToQuad(QPolygonF(QRectF(strip.rect())), spine_quad, t))
-			{
-				p.save();
-				p.setTransform(t);
-				p.drawImage(QPointF(0, 0), strip);
-				p.restore();
-			}
-
-			QLinearGradient shade(spine_quad[0], spine_quad[1]);
-			shade.setColorAt(0.0, QColor(0, 0, 0, spine.isNull() ? 200 : 140));
-			shade.setColorAt(1.0, QColor(0, 0, 0, spine.isNull() ? 110 : 50));
-			p.setPen(Qt::NoPen);
-			p.setBrush(shade);
-			p.drawPolygon(spine_quad);
-		}
-
-		// Front
-		{
-			QTransform t;
-			if (QTransform::quadToQuad(QPolygonF(QRectF(front.rect())), front_quad, t))
-			{
-				p.save();
-				p.setTransform(t);
-				p.drawImage(QPointF(0, 0), front);
-				p.restore();
-			}
-
-			// Plastic gloss
-			QLinearGradient gloss(QPointF(150, 40), QPointF(720, 600));
-			gloss.setColorAt(0.0, QColor(255, 255, 255, 70));
-			gloss.setColorAt(0.35, QColor(255, 255, 255, 18));
-			gloss.setColorAt(0.36, QColor(255, 255, 255, 0));
-			gloss.setColorAt(1.0, QColor(255, 255, 255, 0));
-			p.setBrush(gloss);
-			p.drawPolygon(front_quad);
-
-			// Darken the far edge a bit for depth
-			QLinearGradient depth(QPointF(150, 0), QPointF(720, 0));
-			depth.setColorAt(0.0, QColor(0, 0, 0, 0));
-			depth.setColorAt(1.0, QColor(0, 0, 0, 60));
-			p.setBrush(depth);
-			p.drawPolygon(front_quad);
-
-			// Case edge
-			p.setBrush(Qt::NoBrush);
-			p.setPen(QPen(QColor(20, 20, 24, 220), 3.0));
-			p.drawPolygon(front_quad);
-		}
-
+		// The case lies on top of the insert
+		p.resetTransform();
+		p.drawImage(QPointF(0, 0), tpl);
 		p.end();
-		return out;
+
+		// Keep the size of the cached pictures small
+		return out.height() > 1000 ? out.scaledToHeight(1000, Qt::SmoothTransformation) : out;
 	}
 
 	game_library::game_library(game_list_frame* game_list, std::shared_ptr<gui_settings> gui_settings, std::shared_ptr<persistent_settings> persistent_settings, QObject* parent)
@@ -279,6 +349,7 @@ namespace bpm
 		, m_persistent_settings(std::move(persistent_settings))
 	{
 		load_collections();
+		init_cover_database();
 
 		connect(m_game_list, &game_list_frame::Refreshed, this, &game_library::reload);
 		reload();
@@ -288,6 +359,169 @@ namespace bpm
 	{
 		m_generation++;
 		m_savestate_generation++;
+	}
+
+	void game_library::init_cover_database()
+	{
+		m_covers = std::make_unique<cover_database>(this);
+
+		// Covers that were missing may be available now
+		m_covers->on_index_changed = [this]()
+		{
+			for (const auto* list : { &m_all, &m_hidden })
+			{
+				for (const game_ptr& game : *list)
+				{
+					if (game->cover_missing || game->cover_3d.isNull())
+					{
+						reset_covers(game);
+					}
+				}
+			}
+
+			Q_EMIT artwork_loaded();
+
+			if (std::exchange(m_download_all_pending, false))
+			{
+				queue_all_covers();
+			}
+		};
+
+		m_covers->on_index_error = [this](const QString& error)
+		{
+			if (std::exchange(m_download_all_pending, false))
+			{
+				m_download_all_running = false;
+				Q_EMIT covers_download_finished(false, QCoreApplication::translate("bpm", "The cover database could not be downloaded.\n\n%0").arg(error));
+			}
+		};
+
+		m_covers->on_file_downloaded = [this](const QString& serial, cover_database::kind what)
+		{
+			if (what == cover_database::kind::case_template)
+			{
+				reload_case_template();
+			}
+
+			for (const auto* list : { &m_all, &m_hidden })
+			{
+				for (const game_ptr& game : *list)
+				{
+					if (serial.isEmpty() || game->serial == serial)
+					{
+						reset_covers(game);
+					}
+				}
+			}
+
+			Q_EMIT artwork_loaded();
+		};
+
+		m_covers->on_queue_finished = [this]()
+		{
+			if (std::exchange(m_download_all_running, false))
+			{
+				Q_EMIT covers_download_finished(true, QCoreApplication::translate("bpm", "Finished downloading the covers (%0 files).").arg(m_covers->finished_in_batch()));
+			}
+		};
+
+		m_covers->load_index();
+	}
+
+	void game_library::reset_covers(const game_ptr& game)
+	{
+		game->cover = {};
+		game->cover_3d = {};
+		game->cover_requested = false;
+		game->cover_3d_requested = false;
+		game->cover_missing = false;
+	}
+
+	bool game_library::auto_download_covers() const
+	{
+		return m_art_mode != art_mode::icons && m_gui_settings && m_gui_settings->GetValue(settings::download_covers).toBool();
+	}
+
+	void game_library::request_covers(const game_ptr& game, bool for_3d)
+	{
+		if (!m_covers || !auto_download_covers() || game->category != game_category::disc || !cover_database::is_eligible_serial(game->serial))
+		{
+			return;
+		}
+
+		// The index is downloaded once in a while when it's needed
+		if (!m_covers->has_index() || m_covers->index_is_old())
+		{
+			if (!std::exchange(m_index_requested, true))
+			{
+				m_covers->download_index();
+			}
+
+			if (!m_covers->has_index())
+			{
+				return;
+			}
+		}
+
+		m_covers->request(game->serial, cover_database::kind::front);
+
+		if (for_3d)
+		{
+			m_covers->request(game->serial, cover_database::kind::spine);
+			m_covers->request({}, cover_database::kind::case_template);
+		}
+	}
+
+	void game_library::download_all_covers()
+	{
+		if (!m_covers || m_download_all_running)
+		{
+			return;
+		}
+
+		m_download_all_running = true;
+		m_download_all_pending = true;
+		m_index_requested = true;
+		m_covers->download_index();
+	}
+
+	void game_library::queue_all_covers()
+	{
+		m_covers->reset_batch();
+
+		for (const auto* list : { &m_all, &m_hidden })
+		{
+			for (const game_ptr& game : *list)
+			{
+				if (game->category == game_category::disc && cover_database::is_eligible_serial(game->serial))
+				{
+					m_covers->request(game->serial, cover_database::kind::front, true);
+					m_covers->request(game->serial, cover_database::kind::spine, true);
+				}
+			}
+		}
+
+		m_covers->request({}, cover_database::kind::case_template, true);
+
+		if (!m_covers->queued() && std::exchange(m_download_all_running, false))
+		{
+			Q_EMIT covers_download_finished(true, QCoreApplication::translate("bpm", "All covers are up to date."));
+		}
+	}
+
+	QString game_library::covers_download_status() const
+	{
+		if (!m_covers || !m_download_all_running)
+		{
+			return {};
+		}
+
+		if (m_download_all_pending)
+		{
+			return QCoreApplication::translate("bpm", "Downloading the cover database...");
+		}
+
+		return QCoreApplication::translate("bpm", "Downloading %0/%1").arg(m_covers->finished_in_batch()).arg(m_covers->total_in_batch());
 	}
 
 	void game_library::set_art_mode(art_mode mode)
@@ -370,6 +604,7 @@ namespace bpm
 		if (!std::exchange(game->cover_requested, true))
 		{
 			load_cover(game, cover_side::front);
+			request_covers(game, false);
 		}
 
 		return game->cover;
@@ -391,6 +626,8 @@ namespace bpm
 		{
 			return game->cover_3d;
 		}
+
+		request_covers(game, true);
 
 		auto* watcher = new QFutureWatcher<QImage>(this);
 		connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, game, generation = m_generation]()
@@ -414,7 +651,7 @@ namespace bpm
 				return image;
 			}
 
-			// Otherwise render the case from the front cover (and the spine if there is one)
+			// Otherwise put the front cover (and the spine if there is one) into the case template
 			const QImage front = load_user_image(serial, cover_side::front);
 
 			if (front.isNull())
@@ -422,7 +659,15 @@ namespace bpm
 				return QImage();
 			}
 
-			return render_box_3d(crop_to_aspect(front, cover_aspect), load_user_image(serial, cover_side::spine));
+			// A picture of a case can be used as a template, otherwise the case is drawn
+			const QImage tpl = case_template();
+
+			if (tpl.isNull())
+			{
+				return QImage();
+			}
+
+			return render_box_template(tpl, crop_to_aspect(front, cover_aspect), load_user_image(serial, cover_side::spine));
 		}));
 
 		return game->cover_3d;

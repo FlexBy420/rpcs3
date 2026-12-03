@@ -300,6 +300,13 @@ void emu_settings::RestoreDefaults()
 	Q_EMIT RestoreDefaultsSignal();
 }
 
+std::string emu_settings::GetSettingsString() const
+{
+	YAML::Emitter out;
+	emit_data(out, m_current_settings);
+	return out.c_str();
+}
+
 void emu_settings::SaveSettings() const
 {
 	YAML::Emitter out;

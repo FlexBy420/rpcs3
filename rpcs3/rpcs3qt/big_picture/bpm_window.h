@@ -249,6 +249,19 @@ namespace bpm
 		state m_state = state::main;
 		QTimer m_timer;
 		QTimer m_progress_monitor;
+
+		void check_game_crash();
+		void handle_game_crash(const char* reason);
+		bool in_game_state() const;
+		QTimer m_crash_monitor;
+		u32 m_fatal_errors_before_game = 0;
+		bool m_game_crashed = false;
+		QString m_crashed_title;
+
+		// The system doesn't see controller input, so it would turn the display off while Big Picture Mode is used with a controller
+		void keep_display_awake();
+		QTimer m_display_awake_timer;
+		QElapsedTimer m_display_awake_last;
 		double m_progress_busy_time = 0.0;
 		QElapsedTimer m_frame_timer;
 		double m_time = 0.0;

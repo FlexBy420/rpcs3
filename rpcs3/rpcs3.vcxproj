@@ -954,6 +954,7 @@
     <ClCompile Include="rpcs3qt\vfs_dialog_tab.cpp" />
     <ClCompile Include="rpcs3qt\big_picture\bpm_background.cpp" />
     <ClCompile Include="rpcs3qt\big_picture\bpm_details_page.cpp" />
+    <ClCompile Include="rpcs3qt\big_picture\bpm_cover_database.cpp" />
     <ClCompile Include="rpcs3qt\big_picture\bpm_game_library.cpp" />
     <ClCompile Include="rpcs3qt\big_picture\bpm_home_page.cpp" />
     <ClCompile Include="rpcs3qt\big_picture\bpm_input.cpp" />
@@ -1623,6 +1624,7 @@
     <ClInclude Include="rpcs3qt\big_picture\bpm_game_menu.h" />
     <ClInclude Include="rpcs3qt\big_picture\bpm_main_page.h" />
     <ClInclude Include="rpcs3qt\big_picture\bpm_rpcn.h" />
+    <ClInclude Include="rpcs3qt\big_picture\bpm_cover_database.h" />
     <ClInclude Include="rpcs3qt\big_picture\bpm_screenshots_page.h" />
     <ClInclude Include="rpcs3qt\big_picture\bpm_trophies_page.h" />
     <ClInclude Include="rpcs3qt\big_picture\bpm_users.h" />

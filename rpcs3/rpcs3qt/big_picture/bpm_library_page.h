@@ -44,9 +44,10 @@ namespace bpm
 	private:
 		enum class sort_mode
 		{
-			name,
+			name, // A-Z
 			last_played,
 			playtime,
+			name_desc, // Z-A
 			count
 		};
 

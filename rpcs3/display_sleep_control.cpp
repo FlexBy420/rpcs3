@@ -10,6 +10,7 @@
 #pragma GCC diagnostic pop
 
 static IOPMAssertionID s_pm_assertion = kIOPMNullAssertionID;
+static IOPMAssertionID s_pm_activity_assertion = kIOPMNullAssertionID;
 
 #elif defined(HAVE_QTDBUS)
 #include <QtDBus/QDBusConnection>
@@ -18,6 +19,7 @@ static IOPMAssertionID s_pm_assertion = kIOPMNullAssertionID;
 #include <QDBusReply>
 #include "util/types.hpp"
 static u32 s_dbus_cookie = 0;
+static u32 s_dbus_activity_cookie = 0;
 #endif
 
 bool display_sleep_control_supported()
@@ -92,5 +94,57 @@ void enable_display_sleep(bool enabled)
 			}
 		}
 	}
+#endif
+}
+
+void display_sleep_user_activity(bool active)
+{
+#ifdef _WIN32
+	if (active)
+	{
+		// Without ES_CONTINUOUS this only resets the idle timers, like real input
+		SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+	}
+#elif defined(__APPLE__)
+	if (active)
+	{
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wold-style-cast"
+		IOPMAssertionDeclareUserActivity(CFSTR("Controller input"), kIOPMUserActiveLocal, &s_pm_activity_assertion);
+#pragma GCC diagnostic pop
+	}
+#elif defined(HAVE_QTDBUS)
+	if (active == (s_dbus_activity_cookie != 0))
+	{
+		return;
+	}
+
+	for (const char* service : { "org.freedesktop.ScreenSaver", "org.mate.ScreenSaver" })
+	{
+		QDBusInterface interface(service, "/ScreenSaver", service, QDBusConnection::sessionBus());
+
+		if (!interface.isValid())
+		{
+			continue;
+		}
+
+		if (active)
+		{
+			// A separate inhibit, so it doesn't interfere with the one of a running game
+			if (QDBusReply<u32> reply = interface.call("Inhibit", "rpcs3", "Controller input"); reply.isValid())
+			{
+				s_dbus_activity_cookie = reply.value();
+			}
+		}
+		else
+		{
+			interface.call("UnInhibit", s_dbus_activity_cookie);
+			s_dbus_activity_cookie = 0;
+		}
+
+		break;
+	}
+#else
+	static_cast<void>(active);
 #endif
 }

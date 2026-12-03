@@ -5,9 +5,14 @@
 #include <QCoreApplication>
 #include <QFontMetricsF>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QPainter>
 
 #include "Emu/localized_string.h"
+#include "Emu/system_config.h"
+#include "rpcs3qt/gui_settings.h"
+#include "Emu/Cell/Modules/cellSysutil.h"
+#include "Emu/RSX/Overlays/overlay_osk_panel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -395,72 +400,26 @@ namespace bpm
 	// On-screen keyboard
 	namespace
 	{
-		// [row][column][layer] = { normal, shifted }. Taken from the latin panel of the native OSK.
-		struct osk_key
-		{
-			const char16_t* normal;
-			const char16_t* shifted;
-		};
-
-		const osk_key s_osk_keys[4][10][3] =
-		{
-			{
-				{ { u"1", u"!" }, { u"à", u"À" }, { u"!", u"¡" } },
-				{ { u"2", u"@" }, { u"á", u"Á" }, { u"?", u"¿" } },
-				{ { u"3", u"#" }, { u"â", u"Â" }, { u"#", u"~" } },
-				{ { u"4", u"$" }, { u"ã", u"Ã" }, { u"$", u"„" } },
-				{ { u"5", u"%" }, { u"ä", u"Ä" }, { u"%", u"´" } },
-				{ { u"6", u"^" }, { u"å", u"Å" }, { u"&", u"‘" } },
-				{ { u"7", u"&" }, { u"æ", u"Æ" }, { u"'", u"’" } },
-				{ { u"8", u"*" }, { u"ç", u"Ç" }, { u"(", u"‚" } },
-				{ { u"9", u"(" }, { u"[", u"<" }, { u")", u"“" } },
-				{ { u"0", u")" }, { u"]", u">" }, { u"*", u"”" } },
-			},
-			{
-				{ { u"q", u"Q" }, { u"è", u"È" }, { u"/", u"¤" } },
-				{ { u"w", u"W" }, { u"é", u"É" }, { u"\\", u"¢" } },
-				{ { u"e", u"E" }, { u"ê", u"Ê" }, { u"[", u"€" } },
-				{ { u"r", u"R" }, { u"ë", u"Ë" }, { u"]", u"£" } },
-				{ { u"t", u"T" }, { u"ì", u"Ì" }, { u"^", u"¥" } },
-				{ { u"y", u"Y" }, { u"í", u"Í" }, { u"_", u"§" } },
-				{ { u"u", u"U" }, { u"î", u"Î" }, { u"`", u"¦" } },
-				{ { u"i", u"I" }, { u"ï", u"Ï" }, { u"{", u"µ" } },
-				{ { u"o", u"O" }, { u";", u"=" }, { u"}", u"" } },
-				{ { u"p", u"P" }, { u":", u"+" }, { u"|", u"" } },
-			},
-			{
-				{ { u"a", u"A" }, { u"ñ", u"Ñ" }, { u"@", u"" } },
-				{ { u"s", u"S" }, { u"ò", u"Ò" }, { u"°", u"" } },
-				{ { u"d", u"D" }, { u"ó", u"Ó" }, { u"‹", u"" } },
-				{ { u"f", u"F" }, { u"ô", u"Ô" }, { u"›", u"" } },
-				{ { u"g", u"G" }, { u"õ", u"Õ" }, { u"«", u"" } },
-				{ { u"h", u"H" }, { u"ö", u"Ö" }, { u"»", u"" } },
-				{ { u"j", u"J" }, { u"ø", u"Ø" }, { u"ª", u"" } },
-				{ { u"k", u"K" }, { u"œ", u"Œ" }, { u"º", u"" } },
-				{ { u"l", u"L" }, { u"`", u"~" }, { u"×", u"" } },
-				{ { u"'", u"\"" }, { u"¡", u"\"" }, { u"÷", u"" } },
-			},
-			{
-				{ { u"z", u"Z" }, { u"ß", u"ß" }, { u"+", u"" } },
-				{ { u"x", u"X" }, { u"ù", u"Ù" }, { u",", u"" } },
-				{ { u"c", u"C" }, { u"ú", u"Ú" }, { u"-", u"" } },
-				{ { u"v", u"V" }, { u"û", u"Û" }, { u".", u"" } },
-				{ { u"b", u"B" }, { u"ü", u"Ü" }, { u"\"", u"" } },
-				{ { u"n", u"N" }, { u"ý", u"Ý" }, { u":", u"" } },
-				{ { u"m", u"M" }, { u"ÿ", u"Ÿ" }, { u";", u"" } },
-				{ { u",", u"-" }, { u",", u"-" }, { u"<", u"" } },
-				{ { u".", u"_" }, { u".", u"_" }, { u"=", u"" } },
-				{ { u"?", u"/" }, { u"¿", u"/" }, { u">", u"" } },
-			},
-		};
-
 		// Colors of the native OSK
 		const QColor osk_frame{ 51, 51, 51 };
-		const QColor osk_key_back{ 179, 179, 179 };
-		const QColor osk_special_back{ 51, 179, 179 };   // Space, backspace
-		const QColor osk_special2_back{ 212, 207, 145 }; // Shift, layer, return
 		const QColor osk_key_text{ 0, 0, 0 };
+
+		QColor to_qcolor(const color4f& c)
+		{
+			return QColor::fromRgbF(c.r, c.g, c.b, c.a);
+		}
+
+		QString to_qstring(const std::u32string& text)
+		{
+			return QString::fromUcs4(text.data(), static_cast<qsizetype>(text.size()));
+		}
 	}
+
+	struct osk_page::osk_panel_data
+	{
+		rsx::overlays::osk_panel panel;
+		QString name;
+	};
 
 	osk_page::osk_page(window& win, text_input_options options)
 		: page(win)
@@ -468,31 +427,240 @@ namespace bpm
 		, m_text(m_options.text)
 		, m_caret(static_cast<int>(m_text.size()))
 	{
+		build_panels();
+		select_panel(0);
 	}
 
-	osk_page::control osk_page::control_at(int col) const
+	osk_page::~osk_page() = default;
+
+	static CellSysutilLang interface_language_of(const QString& code)
 	{
-		switch (col / 2)
+		const QLocale locale(code.isEmpty() ? QStringLiteral("en") : code);
+
+		switch (locale.language())
 		{
-		case 0: return control::shift;
-		case 1: return control::layer;
-		case 2: return control::space;
-		case 3: return control::backspace;
-		case 4: return control::enter;
-		default: return control::none;
+		case QLocale::Japanese: return CELL_SYSUTIL_LANG_JAPANESE;
+		case QLocale::French: return CELL_SYSUTIL_LANG_FRENCH;
+		case QLocale::Spanish: return CELL_SYSUTIL_LANG_SPANISH;
+		case QLocale::German: return CELL_SYSUTIL_LANG_GERMAN;
+		case QLocale::Italian: return CELL_SYSUTIL_LANG_ITALIAN;
+		case QLocale::Dutch: return CELL_SYSUTIL_LANG_DUTCH;
+		case QLocale::Portuguese: return locale.territory() == QLocale::Brazil ? CELL_SYSUTIL_LANG_PORTUGUESE_BR : CELL_SYSUTIL_LANG_PORTUGUESE_PT;
+		case QLocale::Russian: return CELL_SYSUTIL_LANG_RUSSIAN;
+		case QLocale::Polish: return CELL_SYSUTIL_LANG_POLISH;
+		case QLocale::Turkish: return CELL_SYSUTIL_LANG_TURKISH;
+		case QLocale::Danish: return CELL_SYSUTIL_LANG_DANISH;
+		case QLocale::NorwegianBokmal:
+		case QLocale::NorwegianNynorsk: return CELL_SYSUTIL_LANG_NORWEGIAN;
+		case QLocale::Swedish: return CELL_SYSUTIL_LANG_SWEDISH;
+		case QLocale::Finnish: return CELL_SYSUTIL_LANG_FINNISH;
+		case QLocale::Korean: return CELL_SYSUTIL_LANG_KOREAN;
+		case QLocale::Chinese:
+			return locale.script() == QLocale::TraditionalHanScript || locale.territory() == QLocale::Taiwan || locale.territory() == QLocale::HongKong
+				? CELL_SYSUTIL_LANG_CHINESE_T : CELL_SYSUTIL_LANG_CHINESE_S;
+		default: return CELL_SYSUTIL_LANG_ENGLISH_US;
 		}
 	}
 
-	QString osk_page::key_text(int row, int col) const
+	CellSysutilLang osk_page::interface_language() const
 	{
-		if (row < 0 || row >= rows - 1 || col < 0 || col >= columns)
+		const auto settings = m_window.get_gui_settings();
+		return interface_language_of(settings ? settings->GetValue(gui::loc_language).toString() : QString());
+	}
+
+	void osk_page::build_panels()
+	{
+		using namespace rsx::overlays;
+
+		const callback_t shift_cb = [this](const std::u32string&) { on_shift(); };
+		const callback_t layer_cb = [this](const std::u32string&) { on_layer(); };
+		const callback_t space_cb = [this](const std::u32string&) { insert(QStringLiteral(" ")); };
+		const callback_t delete_cb = [this](const std::u32string&) { backspace(); };
+		const callback_t enter_cb = [this](const std::u32string&) { finish(); };
+
+		const auto add = [this](const osk_panel& panel, const char* name)
+		{
+			if (std::none_of(m_panels.cbegin(), m_panels.cend(), [&panel](const osk_panel_data& existing) { return existing.panel.osk_panel_mode == panel.osk_panel_mode; }))
+			{
+				m_panels.push_back({ panel, QString::fromUtf8(name) });
+			}
+		};
+
+		if (m_options.password)
+		{
+			add(osk_panel_password(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "ABC");
+			return;
+		}
+
+		const auto add_language = [&](CellSysutilLang language)
+		{
+			switch (language)
+			{
+			case CELL_SYSUTIL_LANG_JAPANESE: add(osk_panel_japanese(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "日本語"); break;
+			case CELL_SYSUTIL_LANG_FRENCH: add(osk_panel_french(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Français"); break;
+			case CELL_SYSUTIL_LANG_SPANISH: add(osk_panel_spanish(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Español"); break;
+			case CELL_SYSUTIL_LANG_GERMAN: add(osk_panel_german(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Deutsch"); break;
+			case CELL_SYSUTIL_LANG_ITALIAN: add(osk_panel_italian(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Italiano"); break;
+			case CELL_SYSUTIL_LANG_DUTCH: add(osk_panel_dutch(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Nederlands"); break;
+			case CELL_SYSUTIL_LANG_PORTUGUESE_PT: add(osk_panel_portuguese_pt(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Português"); break;
+			case CELL_SYSUTIL_LANG_PORTUGUESE_BR: add(osk_panel_portuguese_br(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Português (Brasil)"); break;
+			case CELL_SYSUTIL_LANG_RUSSIAN: add(osk_panel_russian(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Русский"); break;
+			case CELL_SYSUTIL_LANG_POLISH: add(osk_panel_polish(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Polski"); break;
+			case CELL_SYSUTIL_LANG_TURKISH: add(osk_panel_turkey(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Türkçe"); break;
+			case CELL_SYSUTIL_LANG_DANISH: add(osk_panel_danish(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Dansk"); break;
+			case CELL_SYSUTIL_LANG_NORWEGIAN: add(osk_panel_norwegian(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Norsk"); break;
+			case CELL_SYSUTIL_LANG_SWEDISH: add(osk_panel_swedish(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Svenska"); break;
+			case CELL_SYSUTIL_LANG_FINNISH: add(osk_panel_finnish(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Suomi"); break;
+			case CELL_SYSUTIL_LANG_KOREAN: add(osk_panel_korean(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "한국어"); break;
+			case CELL_SYSUTIL_LANG_CHINESE_T: add(osk_panel_traditional_chinese(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "繁體中文"); break;
+			case CELL_SYSUTIL_LANG_CHINESE_S: add(osk_panel_simplified_chinese(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "简体中文"); break;
+			case CELL_SYSUTIL_LANG_ENGLISH_US:
+			case CELL_SYSUTIL_LANG_ENGLISH_GB:
+			default: add(osk_panel_english(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "English"); break;
+			}
+		};
+
+		const CellSysutilLang language = interface_language();
+		add_language(language);
+		add_language(CELL_SYSUTIL_LANG_ENGLISH_US);
+
+		if (language == CELL_SYSUTIL_LANG_JAPANESE)
+		{
+			add(osk_panel_japanese_hiragana(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "ひらがな");
+			add(osk_panel_japanese_katakana(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "カタカナ");
+		}
+
+		for (const CellSysutilLang lang : { CELL_SYSUTIL_LANG_JAPANESE, CELL_SYSUTIL_LANG_FRENCH, CELL_SYSUTIL_LANG_SPANISH, CELL_SYSUTIL_LANG_GERMAN, CELL_SYSUTIL_LANG_ITALIAN,
+			CELL_SYSUTIL_LANG_DUTCH, CELL_SYSUTIL_LANG_PORTUGUESE_PT, CELL_SYSUTIL_LANG_PORTUGUESE_BR, CELL_SYSUTIL_LANG_RUSSIAN, CELL_SYSUTIL_LANG_POLISH, CELL_SYSUTIL_LANG_TURKISH,
+			CELL_SYSUTIL_LANG_DANISH, CELL_SYSUTIL_LANG_NORWEGIAN, CELL_SYSUTIL_LANG_SWEDISH, CELL_SYSUTIL_LANG_FINNISH, CELL_SYSUTIL_LANG_KOREAN, CELL_SYSUTIL_LANG_CHINESE_T, CELL_SYSUTIL_LANG_CHINESE_S })
+		{
+			add_language(lang);
+		}
+
+		add(osk_panel_japanese_hiragana(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "ひらがな");
+		add(osk_panel_japanese_katakana(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "カタカナ");
+		add(osk_panel_alphabet_full_width(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "Ａａ");
+		add(osk_panel_numeral_full_width(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "１２３");
+		add(osk_panel_url(shift_cb, layer_cb, space_cb, delete_cb, enter_cb), "URL");
+	}
+
+	void osk_page::select_panel(usz index)
+	{
+		if (m_panels.empty())
+		{
+			return;
+		}
+
+		m_panel = index % m_panels.size();
+		const rsx::overlays::osk_panel& panel = m_panels[m_panel].panel;
+
+		m_rows = panel.num_rows;
+		m_columns = panel.num_columns;
+		m_cell_entry.assign(cell_count(), -1);
+		m_shift_layers.clear();
+
+		int cell = 0;
+
+		for (usz entry = 0; entry < panel.layout.size(); entry++)
+		{
+			const auto& props = panel.layout[entry];
+
+			for (u32 c = 0; c < props.num_cell_hz && cell < cell_count(); c++)
+			{
+				m_cell_entry[cell++] = static_cast<int>(entry);
+			}
+
+			if (props.type_flags != rsx::overlays::button_flags::_default)
+			{
+				continue;
+			}
+
+			for (usz layer = 0; layer < props.outputs.size(); layer++)
+			{
+				u32 layers = 0;
+
+				for (usz i = 0; i < props.outputs[layer].size(); i++)
+				{
+					if (!props.outputs[layer][i].empty()) layers = static_cast<u32>(i + 1);
+				}
+
+				if (layer >= m_shift_layers.size()) m_shift_layers.push_back(layers);
+				else m_shift_layers[layer] = std::max(m_shift_layers[layer], layers);
+			}
+		}
+
+		if (m_shift_layers.empty())
+		{
+			m_shift_layers.push_back(1);
+		}
+
+		for (u32& layers : m_shift_layers)
+		{
+			layers = std::max(layers, 1u);
+		}
+
+		m_charset = 0;
+		m_shift = 0;
+		m_row = std::clamp(m_row, 0, m_rows - 1);
+		m_col = std::clamp(m_col, 0, m_columns - 1);
+		m_col = cell_start(m_row * m_columns + m_col) % std::max(m_columns, 1);
+	}
+
+	int osk_page::cell_start(int index) const
+	{
+		if (index < 0 || index >= cell_count())
+		{
+			return index;
+		}
+
+		const int row_start = index / m_columns * m_columns;
+
+		while (index > row_start && m_cell_entry[index - 1] == m_cell_entry[index])
+		{
+			index--;
+		}
+
+		return index;
+	}
+
+	QString osk_page::cell_text(int index) const
+	{
+		if (m_panels.empty() || index < 0 || index >= cell_count() || m_cell_entry[index] < 0)
 		{
 			return {};
 		}
 
-		const osk_key& key = s_osk_keys[row][col][m_layer];
-		const char16_t* text = m_shift ? key.shifted : key.normal;
-		return QString::fromUtf16(text);
+		const auto& props = m_panels[m_panel].panel.layout[m_cell_entry[index]];
+
+		switch (props.type_flags)
+		{
+		case rsx::overlays::button_flags::_space: return QString::fromStdString(get_localized_string(localized_string_id::RSX_OVERLAYS_OSK_DIALOG_SPACE));
+		case rsx::overlays::button_flags::_return: return QCoreApplication::translate("bpm", "Return");
+		case rsx::overlays::button_flags::_default:
+			if (props.callback) return QString::fromStdString(get_localized_string(localized_string_id::RSX_OVERLAYS_OSK_DIALOG_BACKSPACE));
+			break;
+		default:
+			break;
+		}
+
+		if (m_charset >= props.outputs.size() || props.outputs[m_charset].empty())
+		{
+			return {};
+		}
+
+		const auto& outputs = props.outputs[m_charset];
+		return to_qstring(outputs[std::min<usz>(m_shift, outputs.size() - 1)]);
+	}
+
+	void osk_page::on_shift()
+	{
+		m_shift = (m_shift + 1) % m_shift_layers[std::min<usz>(m_charset, m_shift_layers.size() - 1)];
+	}
+
+	void osk_page::on_layer()
+	{
+		m_charset = (m_charset + 1) % static_cast<u32>(m_shift_layers.size());
+		m_shift = std::min(m_shift, m_shift_layers[m_charset] - 1);
 	}
 
 	void osk_page::insert(const QString& text)
@@ -517,8 +685,10 @@ namespace bpm
 	{
 		if (m_caret > 0)
 		{
-			m_text.remove(m_caret - 1, 1);
-			m_caret--;
+			// Characters outside of the BMP are two UTF-16 units
+			const int size = m_caret >= 2 && m_text.at(m_caret - 1).isLowSurrogate() && m_text.at(m_caret - 2).isHighSurrogate() ? 2 : 1;
+			m_text.remove(m_caret - size, size);
+			m_caret -= size;
 			m_error.clear();
 		}
 	}
@@ -576,64 +746,109 @@ namespace bpm
 
 	void osk_page::press_key()
 	{
-		if (m_row < rows - 1)
+		const int index = m_row * m_columns + m_col;
+
+		if (m_panels.empty() || index < 0 || index >= cell_count() || m_cell_entry[index] < 0)
 		{
-			insert(key_text(m_row, m_col));
 			return;
 		}
 
-		switch (control_at(m_col))
+		const auto& props = m_panels[m_panel].panel.layout[m_cell_entry[index]];
+
+		if (props.callback)
 		{
-		case control::shift: m_shift ^= 1; break;
-		case control::layer: m_layer = (m_layer + 1) % 3; break;
-		case control::space: insert(QStringLiteral(" ")); break;
-		case control::backspace: backspace(); break;
-		case control::enter: finish(); break;
-		case control::none: break;
+			props.callback({});
+			return;
+		}
+
+		insert(cell_text(index));
+	}
+
+	void osk_page::move_horizontal(int dir)
+	{
+		if (m_columns <= 0)
+		{
+			return;
+		}
+
+		const int row_start = m_row * m_columns;
+		int index = cell_start(row_start + m_col);
+
+		if (dir > 0)
+		{
+			// Skip the rest of a wide key
+			const int entry = m_cell_entry[index];
+			do { index++; } while (index < row_start + m_columns && m_cell_entry[index] == entry);
+
+			if (index >= row_start + m_columns) index = row_start;
+		}
+		else
+		{
+			index = index > row_start ? cell_start(index - 1) : cell_start(row_start + m_columns - 1);
+		}
+
+		m_col = index - row_start;
+	}
+
+	void osk_page::move_vertical(int dir)
+	{
+		const int row = std::clamp(m_row + dir, 0, m_rows - 1);
+
+		if (row != m_row)
+		{
+			m_row = row;
+			m_col = cell_start(m_row * m_columns + m_col) - m_row * m_columns;
 		}
 	}
 
 	void osk_page::on_button(button btn, bool is_repeat)
 	{
-		// Holding L2/R2 must not keep switching the layers
+		// Holding L2/R2 must not keep switching the panels
 		if (is_repeat && (btn == button::l2 || btn == button::r2))
 		{
 			return;
 		}
 
-		const auto move_to = [this](int row, int col)
-		{
-			row = std::clamp(row, 0, rows - 1);
-			col = (col + columns) % columns;
-
-			if (row != m_row || col != m_col)
-			{
-				m_row = row;
-				m_col = col;
-				play_ui_sound(ui_sound::cursor);
-			}
-		};
+		const int old_row = m_row;
+		const int old_col = m_col;
 
 		switch (btn)
 		{
-		case button::up: move_to(m_row - 1, m_row == rows - 1 ? m_col / 2 * 2 : m_col); break;
-		case button::down: move_to(m_row + 1, m_col); break;
-		case button::left: move_to(m_row, m_row == rows - 1 ? (m_col / 2 * 2) - 2 : m_col - 1); break;
-		case button::right: move_to(m_row, m_row == rows - 1 ? (m_col / 2 * 2) + 2 : m_col + 1); break;
+		case button::up: move_vertical(-1); break;
+		case button::down: move_vertical(1); break;
+		case button::left: move_horizontal(-1); break;
+		case button::right: move_horizontal(1); break;
 		case button::confirm:
 			play_ui_sound(ui_sound::osk_accept);
 			press_key();
-			break;
-		case button::cancel: cancel(); break;
-		case button::start: finish(); break;
-		case button::select: m_shift ^= 1; break;
-		case button::triangle: insert(QStringLiteral(" ")); break;
-		case button::square: backspace(); break;
-		case button::l1: m_caret = std::max(0, m_caret - 1); break;
-		case button::r1: m_caret = std::min(static_cast<int>(m_text.size()), m_caret + 1); break;
-		case button::l2: m_layer = (m_layer + 2) % 3; break;
-		case button::r2: m_layer = (m_layer + 1) % 3; break;
-		default: break;
+			return;
+		case button::cancel: cancel(); return;
+		case button::start: finish(); return;
+		case button::select: on_shift(); return;
+		case button::triangle: insert(QStringLiteral(" ")); return;
+		case button::square: backspace(); return;
+		case button::l1: m_caret = std::max(0, m_caret - ((m_caret >= 2 && m_text.at(m_caret - 1).isLowSurrogate()) ? 2 : 1)); return;
+		case button::r1: m_caret = std::min(static_cast<int>(m_text.size()), m_caret + ((m_caret < m_text.size() && m_text.at(m_caret).isHighSurrogate()) ? 2 : 1)); return;
+		case button::l2:
+			if (m_panels.size() > 1)
+			{
+				select_panel(m_panel + m_panels.size() - 1);
+				play_ui_sound(ui_sound::cursor);
+			}
+			return;
+		case button::r2:
+			if (m_panels.size() > 1)
+			{
+				select_panel(m_panel + 1);
+				play_ui_sound(ui_sound::cursor);
+			}
+			return;
+		default: return;
+		}
+
+		if (m_row != old_row || m_col != old_col)
+		{
+			play_ui_sound(ui_sound::cursor);
 		}
 	}
 
@@ -717,10 +932,11 @@ namespace bpm
 		p.fillRect(QRectF(QPointF(0, 0), size), QColor(0, 0, 0, static_cast<int>(204 * t)));
 		p.setOpacity(p.opacity() * t);
 
-		const qreal cell_w = 104.0;
-		const qreal cell_h = 68.0;
-		const qreal panel_w = columns * cell_w;
-		const qreal panel_h = rows * cell_h;
+		const qreal panel_w = 1040.0;
+		const qreal cell_w = panel_w / std::max(m_columns, 1);
+		const qreal cell_h = m_rows > 5 ? 60.0 : 68.0;
+		const qreal panel_h = m_rows * cell_h;
+		const qreal tabs_h = m_panels.size() > 1 ? 44.0 : 0.0;
 		const qreal title_h = 48.0;
 		const qreal preview_h = 84.0;
 		const qreal button_h = 56.0;
@@ -731,7 +947,7 @@ namespace bpm
 		const qreal desc_h = m_options.description.isEmpty() ? 0.0
 			: QFontMetricsF(desc_font).boundingRect(QRectF(0, 0, panel_w, 400), Qt::TextWordWrap, m_options.description).height() + 18;
 
-		const qreal total_h = desc_h + title_h + preview_h + 24 + panel_h + 20 + button_h + (m_error.isEmpty() ? 0 : 40);
+		const qreal total_h = desc_h + title_h + preview_h + 24 + tabs_h + panel_h + 20 + button_h + (m_error.isEmpty() ? 0 : 40);
 		qreal y = std::max(90.0, (size.height() - metrics::bottom_bar_height - total_h) / 2.0);
 
 		if (desc_h > 0.0)
@@ -775,6 +991,25 @@ namespace bpm
 
 		y += title_h + preview_h + 24;
 
+		if (tabs_h > 0.0)
+		{
+			const QFont tab_font = make_font(21, QFont::DemiBold);
+			const qreal glyph = 30.0;
+			const qreal l2_w = button_glyph_width(button::l2, glyph);
+			const qreal r2_w = button_glyph_width(button::r2, glyph);
+			const QString name = QStringLiteral("%0  (%1/%2)").arg(m_panels[m_panel].name).arg(m_panel + 1).arg(m_panels.size());
+			const qreal name_w = text_width(p, tab_font, name);
+			const qreal cy = y + (tabs_h - 10) / 2;
+
+			p.setRenderHint(QPainter::Antialiasing, true);
+			draw_button_glyph(p, button::l2, QPointF(x0 + l2_w / 2, cy), glyph);
+			p.setFont(tab_font);
+			p.setPen(colors::text);
+			p.drawText(QRectF(x0 + l2_w + 14, y, name_w + 4, tabs_h - 10), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, name);
+			draw_button_glyph(p, button::r2, QPointF(x0 + l2_w + 14 + name_w + 18 + r2_w / 2, cy), glyph);
+			y += tabs_h;
+		}
+
 		// Key panel
 		const QRectF panel(x0, y, panel_w, panel_h);
 		p.setRenderHint(QPainter::Antialiasing, false);
@@ -812,32 +1047,25 @@ namespace bpm
 			p.drawText(rect, Qt::AlignCenter, text);
 		};
 
-		for (int row = 0; row < rows - 1; row++)
+		for (int index = 0; index < cell_count(); index++)
 		{
-			for (int col = 0; col < columns; col++)
+			const int entry = m_cell_entry[index];
+
+			// Wide keys are drawn once from their first cell
+			if (entry < 0 || cell_start(index) != index)
 			{
-				const QRectF rect(x0 + col * cell_w, y + row * cell_h, cell_w, cell_h);
-				draw_cell(rect, osk_key_back, key_text(row, col), key_font, row == m_row && col == m_col);
+				continue;
 			}
-		}
 
-		static const char16_t* layer_names[3] = { u"ÖÑß", u"@#:", u"ABC" };
-		static const char16_t* shift_names[3] = { u"A/a", u"À/à", u"!/¡" };
+			int span = 1;
+			while (index + span < cell_count() && (index + span) % m_columns != 0 && m_cell_entry[index + span] == entry) span++;
 
-		for (int i = 0; i < 5; i++)
-		{
-			const QRectF rect(x0 + i * 2 * cell_w, y + (rows - 1) * cell_h, cell_w * 2, cell_h);
-			const bool selected = m_row == rows - 1 && m_col / 2 == i;
-
-			switch (static_cast<control>(i + 1))
-			{
-			case control::shift: draw_cell(rect, osk_special2_back, QString::fromUtf16(shift_names[m_layer]), control_font, selected); break;
-			case control::layer: draw_cell(rect, osk_special2_back, QString::fromUtf16(layer_names[m_layer]), control_font, selected); break;
-			case control::space: draw_cell(rect, osk_special_back, QString::fromStdString(get_localized_string(localized_string_id::RSX_OVERLAYS_OSK_DIALOG_SPACE)), control_font, selected); break;
-			case control::backspace: draw_cell(rect, osk_special_back, QString::fromStdString(get_localized_string(localized_string_id::RSX_OVERLAYS_OSK_DIALOG_BACKSPACE)), control_font, selected); break;
-			case control::enter: draw_cell(rect, osk_special2_back, QCoreApplication::translate("bpm", "Return"), control_font, selected); break;
-			case control::none: break;
-			}
+			const int row = index / m_columns;
+			const int col = index % m_columns;
+			const auto& props = m_panels[m_panel].panel.layout[entry];
+			const bool is_control = props.type_flags != rsx::overlays::button_flags::_default || props.callback;
+			const QRectF rect(x0 + col * cell_w, y + row * cell_h, cell_w * span, cell_h);
+			draw_cell(rect, to_qcolor(props.color), cell_text(index), is_control ? control_font : key_font, row == m_row && col == m_col);
 		}
 
 		y += panel_h + 20;

@@ -60,6 +60,9 @@ public:
 	/** Connects a button group with the target settings type*/
 	void EnhanceRadioButton(QButtonGroup* button_group, emu_settings_type type);
 
+	/** Returns the current settings as text, e.g. to see if they were changed. */
+	std::string GetSettingsString() const;
+
 	std::vector<std::string> GetLibrariesControl();
 	void SaveSelectedLibraries(const std::vector<std::string>& libs);
 

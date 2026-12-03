@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bpm_page.h"
+#include "Emu/Cell/Modules/cellSysutil.h"
 
 #include <functional>
 #include <vector>
@@ -109,6 +110,7 @@ namespace bpm
 	{
 	public:
 		osk_page(window& win, text_input_options options);
+		~osk_page() override;
 
 		bool is_overlay() const override { return true; }
 		void update(double dt) override;
@@ -119,27 +121,30 @@ namespace bpm
 		qreal backdrop_dim() const override { return 0.75; }
 
 	private:
-		static constexpr int columns = 10;
-		static constexpr int rows = 5; // 4 rows of characters and the control row
+		struct osk_panel_data;
 
-		// What a key of the control row does
-		enum class control
-		{
-			none,
-			shift,
-			layer,
-			space,
-			backspace,
-			enter,
-		};
-
-		control control_at(int col) const;
-		QString key_text(int row, int col) const;
+		void build_panels();
+		CellSysutilLang interface_language() const;
+		void select_panel(usz index);
+		int cell_count() const { return m_rows * m_columns; }
+		int cell_start(int index) const;
+		QString cell_text(int index) const;
+		void move_horizontal(int dir);
+		void move_vertical(int dir);
+		void on_shift();
+		void on_layer();
 		void press_key();
 		void insert(const QString& text);
 		void backspace();
 		void finish();
 		void cancel();
+
+		std::vector<osk_panel_data> m_panels;
+		usz m_panel = 0;
+		int m_rows = 0;
+		int m_columns = 0;
+		std::vector<int> m_cell_entry;
+		std::vector<u32> m_shift_layers;
 
 		text_input_options m_options;
 		QString m_text;
@@ -147,8 +152,8 @@ namespace bpm
 		QString m_error;
 		int m_row = 0;
 		int m_col = 0;
-		int m_shift = 0; // 0 or 1
-		int m_layer = 0; // 0: letters, 1: accented letters, 2: symbols
+		u32 m_shift = 0;   // Shift layer
+		u32 m_charset = 0; // Character set (layer) of the panel
 		double m_time = 0.0;
 		qreal m_anim = 0.0;
 		bool m_done = false;

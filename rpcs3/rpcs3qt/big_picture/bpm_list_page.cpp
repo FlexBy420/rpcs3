@@ -193,6 +193,16 @@ namespace bpm
 		m_window.push_page(std::make_unique<choice_dialog>(m_window, item.label, choices, item.chosen ? item.chosen() : 0, item.choose));
 	}
 
+	void list_page::go_back()
+	{
+		if (m_on_back && !m_on_back())
+		{
+			return;
+		}
+
+		m_window.pop_page();
+	}
+
 	void list_page::on_button(button btn, bool /*is_repeat*/)
 	{
 		const bool has_sidebar = !m_sections.empty();
@@ -227,7 +237,7 @@ namespace bpm
 				}
 				return;
 			case button::cancel:
-				m_window.pop_page();
+				go_back();
 				return;
 			default:
 				break;
@@ -246,6 +256,14 @@ namespace bpm
 			case button::r1: move(8); return;
 			case button::l2:
 			case button::r2:
+				// Numbers change in bigger steps
+				if (enabled && item->change_coarse)
+				{
+					item->change_coarse(btn == button::r2 ? 1 : -1);
+					play_ui_sound(ui_sound::cursor);
+					return;
+				}
+
 				// Scroll the description of the focused row
 				if (m_desc_max_scroll > 0.0)
 				{
@@ -307,7 +325,7 @@ namespace bpm
 				}
 				else
 				{
-					m_window.pop_page();
+					go_back();
 				}
 				return;
 			default:
@@ -356,6 +374,11 @@ namespace bpm
 				if (item.change && !item.checked)
 				{
 					result.push_back({ button::left, QCoreApplication::translate("bpm", "Change") });
+				}
+
+				if (item.change_coarse)
+				{
+					result.push_back({ button::r2, QCoreApplication::translate("bpm", "Bigger steps") });
 				}
 
 				if (item.activate || item.checked || item.choices)
@@ -793,9 +816,29 @@ namespace bpm
 				}
 			}
 
+			qreal label_w = std::max(0.0, right - left);
+
+			if (!item.tag.isEmpty())
+			{
+				const QFont tag_font = make_font(15, QFont::Bold, 1.0);
+				const QString tag = item.tag.toUpper();
+				const qreal tag_w = text_width(p, tag_font, tag) + 20;
+				label_w = std::max(0.0, label_w - tag_w - 16);
+
+				p.setFont(label_font);
+				const qreal tag_x = left + std::min(label_w, text_width(p, label_font, item.label)) + 16;
+				const QRectF chip(tag_x, cy - 13, tag_w, 26);
+				p.setPen(Qt::NoPen);
+				p.setBrush(enabled ? colors::peach : QColor(0x4A, 0x50, 0x70));
+				p.drawRoundedRect(chip, 13, 13);
+				p.setFont(tag_font);
+				p.setPen(colors::deepest_midnight);
+				p.drawText(chip, Qt::AlignCenter | Qt::TextDontClip, tag);
+			}
+
 			p.setFont(label_font);
 			p.setPen(fg);
-			p.drawText(QRectF(left, line.top(), std::max(0.0, right - left), line.height()), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, label_font, item.label, std::max(0.0, right - left)));
+			p.drawText(QRectF(left, line.top(), label_w, line.height()), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, label_font, item.label, label_w));
 
 			// Description below the label
 			if (extra > 0.0)

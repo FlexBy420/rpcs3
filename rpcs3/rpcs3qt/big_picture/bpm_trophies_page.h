@@ -5,9 +5,11 @@
 
 #include <QImage>
 #include <QDateTime>
+#include <QRectF>
 
 #include <array>
 
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -25,6 +27,7 @@ namespace bpm
 		QString icon_path;
 		QString group;        // Trophy set (DLC). Empty for the base game.
 		QString group_detail;
+		QString group_icon_path; // GRxxx.PNG of the set (GR000.PNG or the game icon for the base game)
 	};
 
 	struct trophy_game
@@ -63,16 +66,25 @@ namespace bpm
 		enum class sort_mode
 		{
 			last_earned,
-			name,
-			progress,
-			earned,
+			name,        // A-Z
+			progress,    // Highest first
+			earned,      // Most first
+			name_desc,   // Z-A
+			progress_asc,
+			earned_asc,
 			count
 		};
+
+		// The order of the modes in the menu
+		static constexpr std::array<sort_mode, static_cast<usz>(sort_mode::count)> sort_order{
+			sort_mode::last_earned, sort_mode::name, sort_mode::name_desc, sort_mode::progress, sort_mode::progress_asc, sort_mode::earned, sort_mode::earned_asc };
 
 		void reload();
 		void sort();
 		void open_options();
-		QString sort_name() const;
+		void set_sort(sort_mode mode);
+		static QString sort_name(sort_mode mode);
+		QString sort_name() const { return sort_name(m_sort); }
 
 		std::vector<std::shared_ptr<trophy_game>> m_games;
 		sort_mode m_sort = sort_mode::last_earned;
@@ -104,24 +116,51 @@ namespace bpm
 		{
 			standard,
 			id,
-			name,
+			name,        // A-Z
 			grade,
 			earned,
-			time,
-			group,
+			time,        // Oldest first
+			name_desc,   // Z-A
+			time_newest, // Newest first
 			count
 		};
+
+		// The order of the modes in the menu
+		static constexpr std::array<sort_mode, static_cast<usz>(sort_mode::count)> sort_order{
+			sort_mode::standard, sort_mode::id, sort_mode::name, sort_mode::name_desc, sort_mode::grade, sort_mode::earned, sort_mode::time, sort_mode::time_newest };
 
 	private:
 		void load_icons();
 		void reload_game();
 		void apply(bool keep_position = false);
 		void open_options();
-		QString sort_name() const;
+		static QString sort_name(sort_mode mode);
+		QString sort_name() const { return sort_name(m_sort); }
+		void set_sort(sort_mode mode);
+		void paint_info(QPainter& p, const QRectF& area) const;
+		bool has_secret_trophies() const;
+		bool hidden_trophies_shown() const;
+		void toggle_hidden_trophies();
 
 		std::shared_ptr<trophy_game> m_game;
 		std::vector<QImage> m_icons;
 		std::vector<usz> m_order;
+
+		// Trophy sets (DLC) are shown in their own sections
+		struct section_header
+		{
+			qreal y = 0.0;
+			QString name;
+			QImage icon; // GRxxx.PNG
+			u32 unlocked = 0;
+			u32 total = 0;
+		};
+
+		std::map<QString, QImage> m_group_icons; // By path
+
+		std::vector<qreal> m_row_y; // Position of each row in the list
+		std::vector<section_header> m_headers;
+		qreal m_content_h = 0.0;
 		usz m_selected = 0;
 		qreal m_scroll = 0.0;
 		qreal m_scroll_target = 0.0;

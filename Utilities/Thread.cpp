@@ -3465,6 +3465,13 @@ void thread_ctrl::set_name(std::string name)
 	g_tls_this_thread->set_name(std::move(name));
 }
 
+static atomic_t<u32> s_fatal_error_count = 0;
+
+u32 thread_ctrl::get_fatal_error_count()
+{
+	return s_fatal_error_count.load();
+}
+
 [[noreturn]] void thread_ctrl::emergency_exit(std::string_view reason)
 {
 	// Print stacktrace
@@ -3508,6 +3515,8 @@ void thread_ctrl::set_name(std::string name)
 	}
 
 	sig_log.fatal("Thread terminated due to fatal error: %s", reason);
+
+	s_fatal_error_count++;
 
 	logs::listener::sync_all();
 

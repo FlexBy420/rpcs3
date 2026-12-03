@@ -10,6 +10,7 @@
 #include "bpm_settings.h"
 #include "bpm_users.h"
 
+#include "display_sleep_control.h"
 #include "rpcs3qt/avatar_selection_dialog.h"
 #include "rpcs3qt/gui_settings.h"
 #include "rpcs3qt/game_list_actions.h"
@@ -104,12 +105,23 @@ namespace bpm
 			}
 		});
 
+		connect(m_library, &game_library::covers_download_finished, this, [this](bool success, const QString& message)
+		{
+			show_message(QCoreApplication::translate("bpm", "Download All Covers"), message, !success);
+		});
+
 		m_input = new input(this);
 		connect(m_input, &input::button_pressed, this, [this](button btn, bool is_repeat)
 		{
 			set_glyph_set(glyph_set::pad);
+			keep_display_awake();
 			on_button(btn, is_repeat);
 		});
+
+		// The display may turn off again some time after the last button press
+		m_display_awake_timer.setSingleShot(true);
+		m_display_awake_timer.setInterval(10 * 60 * 1000);
+		connect(&m_display_awake_timer, &QTimer::timeout, this, []() { display_sleep_user_activity(false); });
 		connect(m_input, &input::controller_changed, this, [this](bool connected)
 		{
 			m_controller_connected = connected;
@@ -133,6 +145,11 @@ namespace bpm
 
 		m_progress_monitor.setInterval(250);
 		connect(&m_progress_monitor, &QTimer::timeout, this, &window::check_game_progress);
+
+		m_fatal_errors_before_game = thread_ctrl::get_fatal_error_count();
+		m_crash_monitor.setInterval(1000);
+		connect(&m_crash_monitor, &QTimer::timeout, this, &window::check_game_crash);
+		m_crash_monitor.start();
 
 		m_timer.setTimerType(Qt::PreciseTimer);
 		m_timer.setInterval(1000 / 60);
@@ -180,6 +197,9 @@ namespace bpm
 
 	window::~window()
 	{
+		m_display_awake_timer.stop();
+		display_sleep_user_activity(false);
+
 		set_handles_game(false);
 
 		if (auto close = std::exchange(m_home_menu_close, nullptr))
@@ -759,6 +779,12 @@ namespace bpm
 		gui_log.notice("Big Picture Mode: the game is shown inside Big Picture Mode");
 		m_game_window = game_window;
 		m_game_window_shown = false;
+
+		if (m_state == state::game_running)
+		{
+			gui_log.notice("Big Picture Mode: the game window was replaced while the game is running");
+			show_game_window();
+		}
 	}
 
 	void window::resizeEvent(QResizeEvent* event)
@@ -772,8 +798,98 @@ namespace bpm
 		}
 	}
 
+	bool window::in_game_state() const
+	{
+		switch (m_state)
+		{
+		case state::booting:
+		case state::game_running:
+		case state::game_menu_opening:
+		case state::game_menu:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	void window::check_game_crash()
+	{
+		const u32 fatal_errors = thread_ctrl::get_fatal_error_count();
+
+		// Errors outside of a game don't count
+		if (!in_game_state() || !m_launch_game)
+		{
+			m_fatal_errors_before_game = fatal_errors;
+			return;
+		}
+
+		if (m_game_crashed || m_closing_game || Emu.IsStopped(true))
+		{
+			return;
+		}
+
+		if (Emu.GetStatus(false) == system_state::frozen)
+		{
+			handle_game_crash("emulation frozen");
+		}
+		else if (fatal_errors != m_fatal_errors_before_game)
+		{
+			handle_game_crash("fatal error");
+		}
+	}
+
+	void window::handle_game_crash(const char* reason)
+	{
+		if (std::exchange(m_game_crashed, true))
+		{
+			return;
+		}
+
+		m_crashed_title = m_launch_game ? m_launch_game->title : QString();
+		gui_log.error("Big Picture Mode: the game seems to have crashed (%s), returning to Big Picture Mode", reason);
+
+		const bool was_running = m_state == state::game_running;
+
+		if (m_state == state::game_menu || m_state == state::game_menu_opening)
+		{
+			remove_game_menu_pages();
+			m_input->stop();
+		}
+
+		// Show the loading screen until the game is gone
+		m_relaunching = false;
+		m_relaunch_stopped = false;
+		m_closing_game = true;
+		m_game_started = false;
+		m_boot_requested = true;
+		m_pending_time = 0.0;
+		m_loading_text = tr("Closing %0").arg(m_crashed_title);
+		set_state(state::booting);
+
+		if (was_running)
+		{
+			hide_game_window();
+			m_frame_timer.restart();
+			m_timer.start();
+		}
+
+		update();
+		resume_hidden_game();
+
+		// The game doesn't react anymore, so it can't shut down gracefully
+		Emu.Kill(false);
+	}
+
 	void window::on_emulation_stopped()
 	{
+		// The emulation may also stop on its own after a thread died from a fatal error
+		if (in_game_state() && !m_game_crashed && !m_closing_game && thread_ctrl::get_fatal_error_count() != m_fatal_errors_before_game)
+		{
+			m_game_crashed = true;
+			m_crashed_title = m_launch_game ? m_launch_game->title : QString();
+			gui_log.error("Big Picture Mode: the game stopped after a fatal error");
+		}
+
 		if (m_state == state::compiling)
 		{
 			if (m_compile_only || m_compile_canceled)
@@ -881,6 +997,15 @@ namespace bpm
 		if (power_failed)
 		{
 			show_message(tr("Power"), tr("The system didn't accept the request."), true);
+		}
+
+		m_fatal_errors_before_game = thread_ctrl::get_fatal_error_count();
+
+		if (std::exchange(m_game_crashed, false))
+		{
+			show_message(tr("Game Crashed"),
+				(m_crashed_title.isEmpty() ? tr("The game seems to have crashed.") : tr("%0 seems to have crashed.").arg(m_crashed_title)) + QStringLiteral("\n\n") +
+				tr("Make sure to use the database settings of the game (Settings > Create custom configuration from database settings) and the latest version of RPCS3."), true);
 		}
 	}
 
@@ -1026,6 +1151,20 @@ namespace bpm
 				p->on_enter();
 			}
 		}
+	}
+
+	void window::keep_display_awake()
+	{
+		m_display_awake_timer.start();
+
+		// Telling the system once every few seconds is enough
+		if (m_display_awake_last.isValid() && m_display_awake_last.elapsed() < 10'000)
+		{
+			return;
+		}
+
+		m_display_awake_last.restart();
+		display_sleep_user_activity(true);
 	}
 
 	void window::push_page(std::unique_ptr<page> new_page)

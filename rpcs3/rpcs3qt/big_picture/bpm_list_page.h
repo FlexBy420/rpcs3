@@ -15,8 +15,10 @@ namespace bpm
 	{
 		QString label;
 		QString description;
+		QString tag;
 		std::function<QString()> value;
 		std::function<void(int)> change;
+		std::function<void(int)> change_coarse; // L2/R2: bigger steps than left/right (numbers)
 		std::function<void()> activate;
 		std::function<bool()> checked;
 		std::function<bool()> enabled;
@@ -62,6 +64,7 @@ namespace bpm
 
 		void set_items(std::vector<list_item> items);
 		void set_on_close(std::function<void()> on_close) { m_on_close = std::move(on_close); }
+		void set_on_back(std::function<bool()> on_back) { m_on_back = std::move(on_back); }
 		void set_empty_text(tr_text text) { m_empty_text = std::move(text); }
 		void set_subtitle(tr_text text) { m_subtitle = std::move(text); }
 		void set_right_reserve(qreal width) { m_right_reserve = width; }
@@ -120,6 +123,8 @@ namespace bpm
 		std::unordered_map<QString, qreal> m_desc_cache; // Height of the wrapped descriptions
 		qreal m_desc_cache_width = -1.0;
 		std::function<void()> m_on_close;
+		std::function<bool()> m_on_back;
+		void go_back();
 		bool m_closed = false;
 
 		std::vector<sidebar_section> m_sections;

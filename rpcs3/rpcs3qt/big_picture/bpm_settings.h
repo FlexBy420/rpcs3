@@ -37,7 +37,11 @@ namespace bpm
 		inline const gui_save library_sort   = gui_save(section, "librarySort",    0);
 		inline const gui_save library_layout = gui_save(section, "libraryLayout",  static_cast<int>(library_layout::grid));
 		inline const gui_save screenshots_sort = gui_save(section, "screenshotsSort", 0);
+		inline const gui_save trophies_sort  = gui_save(section, "trophiesSort",   0);
+		inline const gui_save trophy_list_sort = gui_save(section, "trophyListSort", 0);
+		inline const gui_save trophy_list_descending = gui_save(section, "trophyListDescending", false);
 		inline const gui_save collections    = gui_save(section, "collections",    QString()); // JSON: { "name": ["SERIAL", ...] }
+		inline const gui_save download_covers = gui_save(section, "downloadCovers", true);
 
 		// Scale of the interface in percent
 		inline const gui_save ui_scale       = gui_save(section, "uiScale",        100);

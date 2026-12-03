@@ -3,8 +3,10 @@
 #include "bpm_main_page.h"
 #include "bpm_window.h"
 #include "bpm_list_page.h"
+#include "bpm_settings.h"
 
 #include "rpcs3qt/gui_settings.h"
+#include "rpcs3qt/gui_application.h"
 
 #include "Loader/TROPUSR.h"
 #include "Emu/VFS.h"
@@ -99,6 +101,21 @@ namespace bpm
 		p.restore();
 	}
 
+	static std::string localized_trophy_file(const std::string& dir, const std::string& base, const std::string& ext)
+	{
+		if (const std::string localized = fmt::format("%s%s_%02d%s", dir, base, gui_application::get_language_id(), ext); fs::is_file(localized))
+		{
+			return localized;
+		}
+
+		if (const std::string normal = dir + base + ext; fs::is_file(normal))
+		{
+			return normal;
+		}
+
+		return {};
+	}
+
 	std::shared_ptr<trophy_game> load_trophy_game(const std::string& trophy_dir, const std::string& name)
 	{
 		const std::string trophy_path = trophy_dir + name;
@@ -118,7 +135,13 @@ namespace bpm
 			return nullptr;
 		}
 
-		fs::file config(vfs::get(tropconf_path));
+		fs::file config(fmt::format("%sTROP_%02d.SFM", vfs_path, gui_application::get_language_id()));
+
+		if (!config)
+		{
+			config.open(vfs::get(tropconf_path));
+		}
+
 		if (!config)
 		{
 			return nullptr;
@@ -146,7 +169,7 @@ namespace bpm
 			return nullptr;
 		}
 
-		if (QImage icon(QString::fromStdString(vfs_path + "ICON0.PNG")); !icon.isNull())
+		if (QImage icon(QString::fromStdString(localized_trophy_file(vfs_path, "ICON0", ".PNG"))); !icon.isNull())
 		{
 			game->icon = icon.scaledToHeight(176, Qt::SmoothTransformation);
 		}
@@ -200,7 +223,7 @@ namespace bpm
 			trophy.grade = n->GetAttribute("ttype").empty() ? 'B' : n->GetAttribute("ttype")[0];
 			trophy.hidden = !n->GetAttribute("hidden").empty() && n->GetAttribute("hidden")[0] == 'y';
 			trophy.unlocked = usr.GetTrophyUnlockState(trophy.id);
-			trophy.icon_path = QString::fromStdString(fmt::format("%sTROP%03d.PNG", vfs_path, trophy.id));
+			trophy.icon_path = QString::fromStdString(localized_trophy_file(vfs_path, fmt::format("TROP%03d", trophy.id), ".PNG"));
 
 			if (const std::string group_id = n->GetAttribute("gid"); !group_id.empty())
 			{
@@ -213,6 +236,8 @@ namespace bpm
 				{
 					trophy.group = QCoreApplication::translate("bpm", "Group %0").arg(QString::fromStdString(group_id));
 				}
+
+				trophy.group_icon_path = QString::fromStdString(localized_trophy_file(vfs_path, fmt::format("GR%03d", std::atoi(group_id.c_str())), ".PNG"));
 
 				game->has_groups = true;
 			}
@@ -246,6 +271,24 @@ namespace bpm
 		if (game->name.isEmpty())
 		{
 			game->name = QString::fromStdString(name);
+		}
+
+		if (game->has_groups)
+		{
+			std::string base_icon = localized_trophy_file(vfs_path, "GR000", ".PNG");
+
+			if (base_icon.empty())
+			{
+				base_icon = localized_trophy_file(vfs_path, "ICON0", ".PNG");
+			}
+
+			for (trophy_entry& trophy : game->trophies)
+			{
+				if (trophy.group.isEmpty())
+				{
+					trophy.group_icon_path = QString::fromStdString(base_icon);
+				}
+			}
 		}
 
 		return game;
@@ -377,6 +420,7 @@ namespace bpm
 	trophies_page::trophies_page(window& win)
 		: page(win)
 	{
+		m_sort = static_cast<sort_mode>(std::clamp(m_window.get_gui_settings()->GetValue(settings::trophies_sort).toInt(), 0, static_cast<int>(sort_mode::count) - 1));
 	}
 
 	namespace rpcn_sync
@@ -817,17 +861,27 @@ namespace bpm
 		}));
 	}
 
-	QString trophies_page::sort_name() const
+	QString trophies_page::sort_name(sort_mode mode)
 	{
-		switch (m_sort)
+		switch (mode)
 		{
 		case sort_mode::last_earned: return QCoreApplication::translate("bpm", "Last earned");
-		case sort_mode::name: return QCoreApplication::translate("bpm", "Name");
-		case sort_mode::progress: return QCoreApplication::translate("bpm", "Progress");
-		case sort_mode::earned: return QCoreApplication::translate("bpm", "Trophies earned");
+		case sort_mode::name: return QCoreApplication::translate("bpm", "Name (A-Z)");
+		case sort_mode::name_desc: return QCoreApplication::translate("bpm", "Name (Z-A)");
+		case sort_mode::progress: return QCoreApplication::translate("bpm", "Progress (highest first)");
+		case sort_mode::progress_asc: return QCoreApplication::translate("bpm", "Progress (lowest first)");
+		case sort_mode::earned: return QCoreApplication::translate("bpm", "Trophies earned (most first)");
+		case sort_mode::earned_asc: return QCoreApplication::translate("bpm", "Trophies earned (fewest first)");
 		case sort_mode::count: break;
 		}
 		return {};
+	}
+
+	void trophies_page::set_sort(sort_mode mode)
+	{
+		m_sort = mode;
+		m_window.get_gui_settings()->SetValue(settings::trophies_sort, static_cast<int>(mode));
+		sort();
 	}
 
 	void trophies_page::sort()
@@ -846,9 +900,17 @@ namespace bpm
 			case sort_mode::progress:
 				if (progress(a) != progress(b)) return progress(a) > progress(b);
 				break;
+			case sort_mode::progress_asc:
+				if (progress(a) != progress(b)) return progress(a) < progress(b);
+				break;
 			case sort_mode::earned:
 				if (a->unlocked != b->unlocked) return a->unlocked > b->unlocked;
 				break;
+			case sort_mode::earned_asc:
+				if (a->unlocked != b->unlocked) return a->unlocked < b->unlocked;
+				break;
+			case sort_mode::name_desc:
+				return by_name(b, a);
 			case sort_mode::name:
 			case sort_mode::count:
 				break;
@@ -884,8 +946,8 @@ namespace bpm
 			break;
 		case button::triangle:
 		{
-			m_sort = static_cast<sort_mode>((static_cast<int>(m_sort) + 1) % static_cast<int>(sort_mode::count));
-			sort();
+			const auto it = std::find(sort_order.cbegin(), sort_order.cend(), m_sort);
+			set_sort(it == sort_order.cend() || it + 1 == sort_order.cend() ? sort_order.front() : *(it + 1));
 			play_ui_sound(ui_sound::cursor);
 			return;
 		}
@@ -926,14 +988,21 @@ namespace bpm
 				list_item item;
 				item.label = QCoreApplication::translate("bpm", "Sort by");
 				item.value = [this]() { return sort_name(); };
-				item.change = [this](int dir)
+				const auto current = [this]()
 				{
-					const int count = static_cast<int>(sort_mode::count);
-					m_sort = static_cast<sort_mode>(((static_cast<int>(m_sort) + dir) % count + count) % count);
-					sort();
+					return static_cast<int>(std::find(sort_order.cbegin(), sort_order.cend(), m_sort) - sort_order.cbegin());
 				};
-				make_dropdown(item, []() { return std::vector<QString>{ QCoreApplication::translate("bpm", "Last earned"), QCoreApplication::translate("bpm", "Name"), QCoreApplication::translate("bpm", "Progress"), QCoreApplication::translate("bpm", "Trophies earned") }; },
-					[this]() { return static_cast<int>(m_sort); });
+				item.change = [this, current](int dir)
+				{
+					const int count = static_cast<int>(sort_order.size());
+					set_sort(sort_order[((current() + dir) % count + count) % count]);
+				};
+				make_dropdown(item, []()
+				{
+					std::vector<QString> names;
+					for (const sort_mode mode : sort_order) names.push_back(sort_name(mode));
+					return names;
+				}, current);
 				items.push_back(std::move(item));
 			}
 
@@ -1102,7 +1171,9 @@ namespace bpm
 			if (game.last_unlock.isValid())
 			{
 				p.setPen(dim);
-				p.drawText(QRectF(tx, row.top() + 72, tw, 32), Qt::AlignRight | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Last earned %0").arg(format_date(game.last_unlock.date())));
+				const QString date = format_date(game.last_unlock.date());
+				p.drawText(QRectF(tx, row.top() + 72, tw, 32), Qt::AlignRight | Qt::AlignVCenter,
+					game.total && game.unlocked >= game.total ? QCoreApplication::translate("bpm", "Completed %0").arg(date) : QCoreApplication::translate("bpm", "Last earned %0").arg(date));
 			}
 		}
 
@@ -1112,7 +1183,8 @@ namespace bpm
 
 	// Trophy list
 	static constexpr qreal trophy_row_h = 104.0;
-	static constexpr qreal trophy_list_top = 236.0;
+	static constexpr qreal trophy_header_h = 84.0;
+	static constexpr qreal trophy_section_gap = 24.0;
 
 	trophy_list_page::trophy_list_page(window& win, std::shared_ptr<trophy_game> game)
 		: page(win)
@@ -1129,6 +1201,8 @@ namespace bpm
 			m_show_grade[1] = settings->GetValue(gui::tr_show_gold).toBool();
 			m_show_grade[2] = settings->GetValue(gui::tr_show_silver).toBool();
 			m_show_grade[3] = settings->GetValue(gui::tr_show_bronze).toBool();
+			m_sort = static_cast<sort_mode>(std::clamp(settings->GetValue(settings::trophy_list_sort).toInt(), 0, static_cast<int>(sort_mode::count) - 1));
+			m_descending = settings->GetValue(settings::trophy_list_descending).toBool();
 		}
 
 		apply();
@@ -1139,11 +1213,18 @@ namespace bpm
 		std::stable_sort(m_game->trophies.begin(), m_game->trophies.end(), [](const trophy_entry& a, const trophy_entry& b) { return a.id < b.id; });
 
 		m_icons.clear();
+		m_group_icons.clear();
 
 		for (const trophy_entry& trophy : m_game->trophies)
 		{
 			QImage icon(trophy.icon_path);
 			m_icons.push_back(icon.isNull() ? icon : icon.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+
+			if (!trophy.group_icon_path.isEmpty() && !m_group_icons.contains(trophy.group_icon_path))
+			{
+				QImage group_icon(trophy.group_icon_path);
+				m_group_icons[trophy.group_icon_path] = group_icon.isNull() ? group_icon : group_icon.scaledToHeight(120, Qt::SmoothTransformation);
+			}
 		}
 	}
 
@@ -1169,20 +1250,27 @@ namespace bpm
 		}
 	}
 
-	QString trophy_list_page::sort_name() const
+	QString trophy_list_page::sort_name(sort_mode mode)
 	{
-		switch (m_sort)
+		switch (mode)
 		{
 		case sort_mode::standard: return QCoreApplication::translate("bpm", "Default");
 		case sort_mode::id: return QCoreApplication::translate("bpm", "ID");
-		case sort_mode::name: return QCoreApplication::translate("bpm", "Name");
+		case sort_mode::name: return QCoreApplication::translate("bpm", "Name (A-Z)");
+		case sort_mode::name_desc: return QCoreApplication::translate("bpm", "Name (Z-A)");
 		case sort_mode::grade: return QCoreApplication::translate("bpm", "Type");
 		case sort_mode::earned: return QCoreApplication::translate("bpm", "Status");
-		case sort_mode::time: return QCoreApplication::translate("bpm", "Time Unlocked");
-		case sort_mode::group: return QCoreApplication::translate("bpm", "Trophy Set");
+		case sort_mode::time: return QCoreApplication::translate("bpm", "Oldest");
+		case sort_mode::time_newest: return QCoreApplication::translate("bpm", "Newest");
 		case sort_mode::count: break;
 		}
 		return {};
+	}
+
+	void trophy_list_page::set_sort(sort_mode mode)
+	{
+		m_sort = mode;
+		m_window.get_gui_settings()->SetValue(settings::trophy_list_sort, static_cast<int>(mode));
 	}
 
 	void trophy_list_page::apply(bool keep_position)
@@ -1233,6 +1321,9 @@ namespace bpm
 			case sort_mode::name:
 				if (const int c = a.name.compare(b.name, Qt::CaseInsensitive)) return c < 0;
 				break;
+			case sort_mode::name_desc:
+				if (const int c = a.name.compare(b.name, Qt::CaseInsensitive)) return c > 0;
+				break;
 			case sort_mode::grade:
 				if (grade_index(a.grade) != grade_index(b.grade)) return grade_index(a.grade) < grade_index(b.grade);
 				break;
@@ -1243,10 +1334,9 @@ namespace bpm
 				if (a.time.isValid() != b.time.isValid()) return a.time.isValid();
 				if (a.time != b.time) return a.time < b.time;
 				break;
-			case sort_mode::group:
-				// The base game first
-				if (a.group.isEmpty() != b.group.isEmpty()) return a.group.isEmpty();
-				if (const int c = a.group.compare(b.group, Qt::CaseInsensitive)) return c < 0;
+			case sort_mode::time_newest:
+				if (a.time.isValid() != b.time.isValid()) return a.time.isValid();
+				if (a.time != b.time) return a.time > b.time;
 				break;
 			case sort_mode::count:
 				break;
@@ -1256,6 +1346,55 @@ namespace bpm
 		};
 
 		std::stable_sort(m_order.begin(), m_order.end(), [&](usz a, usz b) { return m_descending ? less(b, a) : less(a, b); });
+
+		m_row_y.clear();
+		m_headers.clear();
+		m_content_h = 0.0;
+
+		if (m_game->has_groups)
+		{
+			std::map<QString, int> first_id;
+
+			for (const trophy_entry& t : trophies)
+			{
+				auto [it, inserted] = first_id.try_emplace(t.group, t.id);
+				if (!inserted) it->second = std::min(it->second, t.id);
+			}
+
+			const auto rank = [&](usz index) { return trophies[index].group.isEmpty() ? -1 : first_id[trophies[index].group]; };
+			std::stable_sort(m_order.begin(), m_order.end(), [&](usz a, usz b) { return rank(a) < rank(b); });
+		}
+
+		for (usz i = 0; i < m_order.size(); i++)
+		{
+			const QString& group = trophies[m_order[i]].group;
+
+			if (m_game->has_groups && (i == 0 || group != trophies[m_order[i - 1]].group))
+			{
+				section_header header;
+				header.name = group.isEmpty() ? QCoreApplication::translate("bpm", "Base Game") : group;
+
+				if (const auto it = m_group_icons.find(trophies[m_order[i]].group_icon_path); it != m_group_icons.cend())
+				{
+					header.icon = it->second;
+				}
+
+				for (const trophy_entry& t : trophies)
+				{
+					if (t.group != group) continue;
+					header.total++;
+					if (t.unlocked) header.unlocked++;
+				}
+
+				if (i != 0) m_content_h += trophy_section_gap;
+				header.y = m_content_h;
+				m_headers.push_back(std::move(header));
+				m_content_h += trophy_header_h;
+			}
+
+			m_row_y.push_back(m_content_h);
+			m_content_h += trophy_row_h;
+		}
 
 		if (keep_position)
 		{
@@ -1289,13 +1428,21 @@ namespace bpm
 				list_item item;
 				item.label = QCoreApplication::translate("bpm", "Sort by");
 				item.value = [this]() { return sort_name(); };
-				item.change = [this](int dir)
+				const auto current = [this]()
 				{
-					const int count = static_cast<int>(sort_mode::count);
-					m_sort = static_cast<sort_mode>(((static_cast<int>(m_sort) + dir) % count + count) % count);
+					return static_cast<int>(std::find(sort_order.cbegin(), sort_order.cend(), m_sort) - sort_order.cbegin());
 				};
-				make_dropdown(item, []() { return std::vector<QString>{ QCoreApplication::translate("bpm", "Default"), QCoreApplication::translate("bpm", "ID"), QCoreApplication::translate("bpm", "Name"), QCoreApplication::translate("bpm", "Type"), QCoreApplication::translate("bpm", "Status"), QCoreApplication::translate("bpm", "Time Unlocked"), QCoreApplication::translate("bpm", "Trophy Set") }; },
-					[this]() { return static_cast<int>(m_sort); });
+				item.change = [this, current](int dir)
+				{
+					const int count = static_cast<int>(sort_order.size());
+					set_sort(sort_order[((current() + dir) % count + count) % count]);
+				};
+				make_dropdown(item, []()
+				{
+					std::vector<QString> names;
+					for (const sort_mode mode : sort_order) names.push_back(sort_name(mode));
+					return names;
+				}, current);
 				items.push_back(std::move(item));
 			}
 
@@ -1303,7 +1450,11 @@ namespace bpm
 				list_item item;
 				item.label = QCoreApplication::translate("bpm", "Descending order");
 				item.checked = [this]() { return m_descending; };
-				item.change = [this](int) { m_descending = !m_descending; };
+				item.change = [this](int)
+				{
+					m_descending = !m_descending;
+					m_window.get_gui_settings()->SetValue(settings::trophy_list_descending, m_descending);
+				};
 				items.push_back(std::move(item));
 			}
 
@@ -1370,8 +1521,8 @@ namespace bpm
 		case button::triangle:
 		{
 			// Quick way to change the order
-			const int modes = static_cast<int>(sort_mode::count);
-			m_sort = static_cast<sort_mode>((static_cast<int>(m_sort) + 1) % modes);
+			const auto it = std::find(sort_order.cbegin(), sort_order.cend(), m_sort);
+			set_sort(it == sort_order.cend() || it + 1 == sort_order.cend() ? sort_order.front() : *(it + 1));
 			apply(true);
 			play_ui_sound(ui_sound::cursor);
 			return;
@@ -1379,6 +1530,13 @@ namespace bpm
 		case button::square:
 			play_ui_sound(ui_sound::accept);
 			open_options();
+			return;
+		case button::select:
+			if (has_secret_trophies())
+			{
+				toggle_hidden_trophies();
+				play_ui_sound(ui_sound::cursor);
+			}
 			return;
 		case button::cancel:
 			m_window.pop_page();
@@ -1394,15 +1552,147 @@ namespace bpm
 		}
 	}
 
+	bool trophy_list_page::has_secret_trophies() const
+	{
+		return std::any_of(m_order.cbegin(), m_order.cend(), [this](usz index) { const trophy_entry& t = m_game->trophies[index]; return t.hidden && !t.unlocked; });
+	}
+
+	bool trophy_list_page::hidden_trophies_shown() const
+	{
+		return m_reveal_hidden;
+	}
+
+	void trophy_list_page::toggle_hidden_trophies()
+	{
+		m_reveal_hidden = !m_reveal_hidden;
+	}
+
 	std::vector<hint> trophy_list_page::hints() const
 	{
-		return { { button::square, QCoreApplication::translate("bpm", "Options") }, { button::triangle, QCoreApplication::translate("bpm", "Sort: %0").arg(sort_name()) }, { button::cancel, QCoreApplication::translate("bpm", "Back") } };
+		std::vector<hint> result{ { button::square, QCoreApplication::translate("bpm", "Options") }, { button::triangle, QCoreApplication::translate("bpm", "Sort: %0").arg(sort_name()) } };
+
+		if (has_secret_trophies())
+		{
+			result.push_back({ button::select, hidden_trophies_shown() ? QCoreApplication::translate("bpm", "Hide Hidden Trophies") : QCoreApplication::translate("bpm", "Reveal Hidden Trophies") });
+		}
+
+		result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Back") });
+		return result;
 	}
 
 	void trophy_list_page::update(double dt)
 	{
 		m_scroll = approach(m_scroll, m_scroll_target, dt, 12.0);
 		m_selection_time += dt;
+	}
+
+	static QString format_duration(qint64 secs)
+	{
+		const qint64 days = secs / 86400;
+		const qint64 hours = (secs % 86400) / 3600;
+		const qint64 minutes = (secs % 3600) / 60;
+
+		const QString d = QCoreApplication::translate("bpm", "%n day(s)", nullptr, static_cast<int>(days));
+		const QString h = QCoreApplication::translate("bpm", "%n hour(s)", nullptr, static_cast<int>(hours));
+		const QString m = QCoreApplication::translate("bpm", "%n minute(s)", nullptr, static_cast<int>(minutes));
+
+		if (days > 0) return hours > 0 ? QStringLiteral("%0 %1").arg(d, h) : d;
+		if (hours > 0) return minutes > 0 ? QStringLiteral("%0 %1").arg(h, m) : h;
+		return m;
+	}
+
+	void trophy_list_page::paint_info(QPainter& p, const QRectF& area) const
+	{
+		const trophy_game& game = *m_game;
+		const bool completed = game.total && game.unlocked >= game.total;
+		const int percent = game.total ? static_cast<int>(100 * game.unlocked / game.total) : 0;
+
+		QDateTime first, last;
+
+		for (const trophy_entry& t : game.trophies)
+		{
+			if (!t.unlocked || !t.time.isValid()) continue;
+			if (!first.isValid() || t.time < first) first = t.time;
+			if (!last.isValid() || t.time > last) last = t.time;
+		}
+
+		const qreal pad = 28;
+		const qreal w = area.width() - 2 * pad;
+		const qreal line_h = 34;
+
+		qreal height = 24 + 30 + 74 + 30 + 20 + 4 * line_h;
+		if (first.isValid()) height += 20 + line_h * 2;
+		if (completed && first.isValid()) height += line_h * 2;
+		height += 24;
+
+		const QRectF panel(area.left(), area.top(), area.width(), std::min(height, area.height()));
+		draw_panel(p, panel);
+
+		p.save();
+		p.setClipRect(panel);
+
+		qreal y = panel.top() + 24;
+		const qreal x = panel.left() + pad;
+
+		p.setPen(colors::text);
+		p.setFont(make_font(20, QFont::Bold, 2.0));
+		p.drawText(QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, (completed ? QCoreApplication::translate("bpm", "Completed") : QCoreApplication::translate("bpm", "Trophies")).toUpper());
+		y += 30;
+
+		p.setFont(make_font(56, QFont::Bold));
+		p.setPen(completed ? grade_color(0) : colors::text);
+		p.drawText(QRectF(x, y, w, 74), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("%0%").arg(percent));
+		y += 74;
+
+		p.setFont(make_font(20));
+		p.setPen(QColor(205, 212, 222));
+		p.drawText(QRectF(x, y, w, 30), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "%0 of %1 trophies earned").arg(game.unlocked).arg(game.total));
+		y += 30 + 20;
+
+		static const char grade_chars[4] = { 'P', 'G', 'S', 'B' };
+
+		for (int i = 0; i < 4; i++)
+		{
+			const qreal cy = y + line_h / 2;
+			draw_cup(p, QPointF(x + 16, cy), 26, grade_color(i));
+			p.setPen(game.grade_total[i] ? colors::text : colors::text_dim);
+			p.setFont(make_font(21, QFont::DemiBold));
+			p.drawText(QRectF(x + 46, y, w - 46, line_h), Qt::AlignLeft | Qt::AlignVCenter, grade_name(grade_chars[i]));
+			p.drawText(QRectF(x + 46, y, w - 46, line_h), Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("%0/%1").arg(game.grade_unlocked[i]).arg(game.grade_total[i]));
+			y += line_h;
+		}
+
+		const auto row = [&](const QString& label, const QString& value)
+		{
+			p.setFont(make_font(19));
+			p.setPen(QColor(190, 198, 210));
+			p.drawText(QRectF(x, y, w, line_h), Qt::AlignLeft | Qt::AlignVCenter, label);
+			p.setFont(make_font(19, QFont::DemiBold));
+			p.setPen(colors::text);
+			p.drawText(QRectF(x, y, w, line_h), Qt::AlignRight | Qt::AlignVCenter, value);
+			y += line_h;
+		};
+
+		if (first.isValid())
+		{
+			y += 20;
+			row(QCoreApplication::translate("bpm", "First trophy"), format_date(first.date()));
+			row(completed ? QCoreApplication::translate("bpm", "Completed") : QCoreApplication::translate("bpm", "Last trophy"), format_date(last.date()));
+
+			if (completed)
+			{
+				y += line_h * 0.3;
+				p.setFont(make_font(19));
+				p.setPen(QColor(190, 198, 210));
+				p.drawText(QRectF(x, y, w, line_h), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Time to 100%"));
+				y += line_h;
+				p.setFont(make_font(24, QFont::Bold));
+				p.setPen(grade_color(0));
+				p.drawText(QRectF(x, y - 4, w, line_h), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, make_font(24, QFont::Bold), format_duration(first.secsTo(last)), w));
+			}
+		}
+
+		p.restore();
 	}
 
 	void trophy_list_page::paint(QPainter& p, const QSizeF& size)
@@ -1414,39 +1704,42 @@ namespace bpm
 		p.setFont(title_font);
 		draw_text_shadowed(p, QRectF(metrics::margin, 100, size.width() - 2 * metrics::margin, 60), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, title_font, m_game->name, size.width() - 2 * metrics::margin), colors::text);
 
-		const int percent = m_game->total ? static_cast<int>(100 * m_game->unlocked / m_game->total) : 0;
-		QString summary = QCoreApplication::translate("bpm", "%0 of %1 trophies earned (%2%)").arg(m_game->unlocked).arg(m_game->total).arg(percent);
-
-		if (m_order.size() != m_game->trophies.size())
-		{
-			summary += QStringLiteral("  |  ") + QCoreApplication::translate("bpm", "%0 shown").arg(m_order.size());
-		}
-
-
-		const QFont summary_font = make_font(22, QFont::DemiBold, 1.0);
-		p.setFont(summary_font);
-		draw_text_shadowed(p, QRectF(metrics::margin, 160, size.width() - 2 * metrics::margin, 36), Qt::AlignLeft | Qt::AlignVCenter,
-			elide_text(p, summary_font, summary.toUpper(), size.width() - 2 * metrics::margin), QColor(210, 216, 226));
-
-		const qreal list_w = std::min(1400.0, size.width() - 2 * metrics::margin);
 		const qreal view_bottom = size.height() - metrics::bottom_bar_height - 10;
-		const qreal view_h = view_bottom - trophy_list_top;
 		const usz count = m_order.size();
 
-		if (m_game->has_groups && m_selected < count)
+		constexpr qreal side_w_min = 380.0;
+		const bool show_side = size.width() - 2 * metrics::margin - 40 >= 900.0 + side_w_min;
+		const qreal list_w = show_side ? std::min(1400.0, size.width() - 2 * metrics::margin - 40 - side_w_min) : std::min(1400.0, size.width() - 2 * metrics::margin);
+
+		QStringList summary_parts;
+
+		if (!show_side)
 		{
-			const trophy_entry& sel = m_game->trophies[m_order[m_selected]];
-			QString set = sel.group.isEmpty() ? QCoreApplication::translate("bpm", "Base Game") : sel.group;
+			const int percent = m_game->total ? static_cast<int>(100 * m_game->unlocked / m_game->total) : 0;
+			summary_parts << QCoreApplication::translate("bpm", "%0 of %1 trophies earned (%2%)").arg(m_game->unlocked).arg(m_game->total).arg(percent);
+		}
 
-			if (!sel.group_detail.isEmpty())
-			{
-				set += QStringLiteral("  |  ") + sel.group_detail;
-			}
+		if (count != m_game->trophies.size())
+		{
+			summary_parts << QCoreApplication::translate("bpm", "%0 shown").arg(count);
+		}
 
-			const QFont set_font = make_font(19, QFont::DemiBold);
-			p.setFont(set_font);
-			draw_text_shadowed(p, QRectF(metrics::margin, 196, size.width() - 2 * metrics::margin, 30), Qt::AlignLeft | Qt::AlignVCenter,
-				elide_text(p, set_font, QCoreApplication::translate("bpm", "Trophy set: %0").arg(set), size.width() - 2 * metrics::margin), colors::accent.lighter(150));
+		const QString summary = summary_parts.join(QStringLiteral("  |  "));
+
+		if (!summary.isEmpty())
+		{
+			const QFont summary_font = make_font(22, QFont::DemiBold, 1.0);
+			p.setFont(summary_font);
+			draw_text_shadowed(p, QRectF(metrics::margin, 160, size.width() - 2 * metrics::margin, 36), Qt::AlignLeft | Qt::AlignVCenter,
+				elide_text(p, summary_font, summary.toUpper(), size.width() - 2 * metrics::margin), QColor(210, 216, 226));
+		}
+
+		const qreal trophy_list_top = summary.isEmpty() ? 184.0 : 214.0;
+		const qreal view_h = view_bottom - trophy_list_top;
+
+		if (show_side)
+		{
+			paint_info(p, QRectF(metrics::margin + list_w + 40, trophy_list_top + 5, size.width() - metrics::margin - (metrics::margin + list_w + 40), view_h - 10));
 		}
 
 		if (!count)
@@ -1458,11 +1751,11 @@ namespace bpm
 		}
 
 		{
-			const qreal sel_y = m_selected * trophy_row_h;
+			const qreal sel_y = m_selected < m_row_y.size() ? m_row_y[m_selected] : 0.0;
 			qreal target = m_scroll_target;
 			if (sel_y - target < trophy_row_h) target = sel_y - trophy_row_h;
 			if (sel_y + trophy_row_h - target > view_h - trophy_row_h) target = sel_y + trophy_row_h - view_h + trophy_row_h;
-			m_scroll_target = std::clamp(target, 0.0, std::max(0.0, count * trophy_row_h - view_h));
+			m_scroll_target = std::clamp(target, 0.0, std::max(0.0, m_content_h - view_h));
 		}
 
 		p.save();
@@ -1472,9 +1765,53 @@ namespace bpm
 		const QFont detail_font = make_font(20);
 		const QFont chip_font = make_font(16, QFont::Bold, 0.5);
 
+		// Headers of the trophy sets
+		for (const section_header& header : m_headers)
+		{
+			const qreal y = trophy_list_top + header.y - m_scroll;
+
+			if (y + trophy_header_h < trophy_list_top - 20 || y > view_bottom) continue;
+
+			const QRectF rect(metrics::margin + 6, y, list_w - 12, trophy_header_h);
+			const QFont header_font = make_font(26, QFont::Bold);
+			const QFont count_font = make_font(21, QFont::DemiBold);
+			const QString progress = QStringLiteral("%0/%1").arg(header.unlocked).arg(header.total);
+			const qreal count_w = text_width(p, count_font, progress) + 8;
+			qreal name_x = rect.left();
+
+			// The icon of the trophy set
+			if (!header.icon.isNull())
+			{
+				const qreal icon_h = rect.height() - 18;
+				const qreal icon_w = icon_h * header.icon.width() / std::max(1, header.icon.height());
+				const QRectF icon_rect(rect.left(), rect.top() + 2, icon_w, icon_h);
+
+				p.save();
+				QPainterPath clip;
+				clip.addRoundedRect(icon_rect, 6, 6);
+				p.setClipPath(clip, Qt::IntersectClip);
+				p.drawImage(icon_rect, header.icon);
+				p.restore();
+
+				name_x = icon_rect.right() + 18;
+			}
+
+			const qreal name_w = rect.right() - count_w - 20 - name_x;
+			p.setFont(header_font);
+			draw_text_shadowed(p, QRectF(name_x, rect.top(), name_w, rect.height() - 10), Qt::AlignLeft | Qt::AlignVCenter,
+				elide_text(p, header_font, header.name, name_w), colors::text);
+			p.setFont(count_font);
+			draw_text_shadowed(p, QRectF(rect.right() - count_w, rect.top(), count_w, rect.height() - 10), Qt::AlignRight | Qt::AlignVCenter, progress,
+				header.unlocked >= header.total ? grade_color(0) : QColor(205, 212, 222));
+
+			p.setPen(Qt::NoPen);
+			p.setBrush(QColor(255, 255, 255, 50));
+			p.drawRect(QRectF(rect.left(), rect.bottom() - 8, rect.width(), 2));
+		}
+
 		for (usz i = 0; i < count; i++)
 		{
-			const qreal y = trophy_list_top + i * trophy_row_h - m_scroll;
+			const qreal y = trophy_list_top + (i < m_row_y.size() ? m_row_y[i] : i * trophy_row_h) - m_scroll;
 
 			if (y + trophy_row_h < trophy_list_top - 20) continue;
 			if (y > view_bottom) break;
@@ -1510,30 +1847,17 @@ namespace bpm
 			const qreal right_w = 300;
 			qreal tw = row.right() - right_w - tx;
 
-			if (m_game->has_groups)
+			if (trophy.hidden && !trophy.unlocked && !secret)
 			{
-				const QString set = (trophy.group.isEmpty() ? QCoreApplication::translate("bpm", "Base Game") : trophy.group).toUpper();
-				const qreal max_text_w = std::max(260.0, tw * 0.5);
-				const qreal text_w = std::min(max_text_w, text_width(p, chip_font, set));
-				const qreal cw = text_w + 24;
+				const QString text = QCoreApplication::translate("bpm", "Hidden trophy").toUpper();
+				const qreal cw = text_width(p, chip_font, text) + 24;
 				const QRectF chip(tx + tw - cw, row.top() + 13, cw, 28);
 				p.setPen(Qt::NoPen);
-				p.setBrush(trophy.group.isEmpty() ? QColor(255, 255, 255, 30) : colors::deep_purple);
+				p.setBrush(colors::deep_purple);
 				p.drawRoundedRect(chip, 14, 14);
-				const QColor chip_color = trophy.group.isEmpty() ? dim : colors::text;
-				const QRectF text_rect = chip.adjusted(12, 0, -12, 0);
-
-				if (selected)
-				{
-					draw_marquee_text(p, text_rect, chip_font, set, chip_color, m_selection_time, Qt::AlignHCenter);
-				}
-				else
-				{
-					p.setFont(chip_font);
-					p.setPen(chip_color);
-					p.drawText(text_rect, Qt::AlignCenter | Qt::TextDontClip, elide_text(p, chip_font, set, text_rect.width()));
-				}
-
+				p.setFont(chip_font);
+				p.setPen(colors::text);
+				p.drawText(chip, Qt::AlignCenter | Qt::TextDontClip, text);
 				tw -= cw + 16;
 			}
 

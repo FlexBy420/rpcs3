@@ -315,6 +315,9 @@ public:
 	// Exit.
 	[[noreturn]] static void emergency_exit(std::string_view reason);
 
+	// Number of threads that were terminated by emergency_exit
+	static u32 get_fatal_error_count();
+
 	// Exit the current named thread as errored without reporting a fatal error.
 	[[noreturn]] static void silent_exit() noexcept;
 

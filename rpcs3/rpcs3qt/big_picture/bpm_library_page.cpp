@@ -176,6 +176,9 @@ namespace bpm
 		case sort_mode::name:
 		case sort_mode::count:
 			break;
+		case sort_mode::name_desc:
+			std::reverse(games.begin(), games.end());
+			break;
 		case sort_mode::last_played:
 			std::stable_sort(games.begin(), games.end(), [](const game_ptr& a, const game_ptr& b)
 			{
@@ -256,7 +259,8 @@ namespace bpm
 	{
 		switch (m_sort)
 		{
-		case sort_mode::name: return QCoreApplication::translate("bpm", "Name");
+		case sort_mode::name: return QCoreApplication::translate("bpm", "Name (A-Z)");
+		case sort_mode::name_desc: return QCoreApplication::translate("bpm", "Name (Z-A)");
 		case sort_mode::last_played: return QCoreApplication::translate("bpm", "Last played");
 		case sort_mode::playtime: return QCoreApplication::translate("bpm", "Play time");
 		case sort_mode::count: break;
@@ -438,7 +442,9 @@ namespace bpm
 		case button::triangle:
 			if (!is_repeat)
 			{
-				m_sort = static_cast<sort_mode>((static_cast<int>(m_sort) + 1) % static_cast<int>(sort_mode::count));
+				constexpr std::array order{ sort_mode::name, sort_mode::name_desc, sort_mode::last_played, sort_mode::playtime };
+				const auto it = std::find(order.cbegin(), order.cend(), m_sort);
+				m_sort = it == order.cend() || it + 1 == order.cend() ? order.front() : *(it + 1);
 				m_window.get_gui_settings()->SetValue(settings::library_sort, static_cast<int>(m_sort));
 				play_ui_sound(ui_sound::cursor);
 				rebuild(true);
@@ -822,9 +828,30 @@ namespace bpm
 				info += QStringLiteral("  |  ") + QCoreApplication::translate("bpm", "Update available: %0").arg(update);
 			}
 
+			// Region, disc or digital and PlayStation Move
+			const qreal info_top = text_top + title_line_h + line_gap;
+			const qreal badge_h = std::round(info_line_h * 0.8);
+			qreal info_x = text_x;
+
+			const auto badge = [&](const QImage& icon)
+			{
+				if (icon.isNull()) return;
+				const qreal bw = badge_h * icon.width() / std::max(1, icon.height());
+				p.drawImage(QRectF(info_x, info_top + (info_line_h - badge_h) / 2, bw, badge_h), icon);
+				info_x += bw + 8;
+			};
+
+			if (const QString region = game_library::region_code(game->serial); !region.isEmpty()) badge(game_library::badge_icon(region));
+			if (game->category == game_category::disc) badge(game_library::badge_icon(QStringLiteral("rom"), dim));
+			else if (game->category == game_category::hdd) badge(game_library::badge_icon(QStringLiteral("psn"), dim));
+			if (game_library::supports_move(game)) badge(game_library::badge_icon(QStringLiteral("psmove"), dim));
+
+			if (info_x > text_x) info_x += 4;
+
 			p.setFont(info_font);
 			p.setPen(dim);
-			p.drawText(QRectF(text_x, text_top + title_line_h + line_gap, text_w, info_line_h), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, info_font, info, text_w));
+			const qreal info_w = text_x + text_w - info_x;
+			p.drawText(QRectF(info_x, info_top, info_w, info_line_h), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, info_font, info, info_w));
 		}
 
 		p.restore();

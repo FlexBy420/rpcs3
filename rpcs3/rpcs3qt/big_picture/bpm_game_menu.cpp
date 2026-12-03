@@ -9,6 +9,7 @@
 #include "bpm_theme.h"
 
 #include "rpcs3qt/emu_settings.h"
+#include "rpcs3qt/gui_settings.h"
 #include "Emu/System.h"
 #include "Emu/IdManager.h"
 #include "Emu/VFS.h"
@@ -24,6 +25,7 @@
 #include <QPainterPath>
 
 #include <algorithm>
+#include <array>
 
 LOG_CHANNEL(gui_log, "GUI");
 
@@ -168,7 +170,18 @@ namespace bpm
 
 		m_left.push_back({ .text = QCoreApplication::translate("bpm", "Settings"), .icon = QStringLiteral("settings.png"), .activate = [this]()
 		{
-			m_window.push_page(make_settings_hub_page(m_window, nullptr));
+			if (!m_game || !m_game->info)
+			{
+				m_window.push_page(make_settings_hub_page(m_window, nullptr));
+			}
+			else if (!m_game->info->has_custom_config && m_game->info->has_database_config)
+			{
+				m_window.push_page(make_settings_hub_page(m_window, m_game, custom_config_source::database));
+			}
+			else
+			{
+				m_window.push_page(make_settings_hub_page(m_window, m_game, custom_config_source::existing_or_global));
+			}
 		}});
 
 		m_left.push_back({ .text = QCoreApplication::translate("bpm", "Power"), .icon = QStringLiteral("power-off-solid.png"), .activate = [this]()
@@ -533,8 +546,46 @@ namespace bpm
 		choice(QCoreApplication::translate("bpm", "Framerate Limit"), g_cfg.video.frame_limit);
 		choice(QCoreApplication::translate("bpm", "VSync"), g_cfg.video.vsync);
 		number(QCoreApplication::translate("bpm", "Resolution Scale"), g_cfg.video.resolution_scale_percent, 25, QStringLiteral("%"), QString());
-		number(QCoreApplication::translate("bpm", "Anisotropic Filter"), g_cfg.video.anisotropic_level_override, 2, QStringLiteral("x"), QCoreApplication::translate("bpm", "Auto"));
+		{
+			static constexpr std::array<u32, 5> levels = { 0, 2, 4, 8, 16 };
+
+			const auto level_name = [](u32 level)
+			{
+				return level == 0 ? QCoreApplication::translate("settings_dialog", "Auto", "Anisotropic filter override")
+					: QCoreApplication::translate("settings_dialog", "%1x", "Anisotropic filter override").arg(level);
+			};
+
+			const auto current = []()
+			{
+				const auto it = std::find(levels.cbegin(), levels.cend(), g_cfg.video.anisotropic_level_override.get());
+				return it == levels.cend() ? 0 : static_cast<int>(it - levels.cbegin());
+			};
+
+			const auto set_level = [this](int index)
+			{
+				if (index >= 0 && static_cast<usz>(index) < levels.size() && g_cfg.video.anisotropic_level_override.get() != levels[index])
+				{
+					g_cfg.video.anisotropic_level_override.set(levels[index]);
+					setting_changed();
+				}
+			};
+
+			const QString text = QCoreApplication::translate("settings_dialog", "Anisotropic Filter");
+
+			m_right.push_back({ .text = text, .activate = [this, text, level_name, current, set_level]()
+			{
+				std::vector<QString> names;
+				for (const u32 level : levels) names.push_back(level_name(level));
+				m_window.push_page(std::make_unique<choice_dialog>(m_window, text, std::move(names), current(), set_level));
+			}, .change = [current, set_level](int delta)
+			{
+				const int count = static_cast<int>(levels.size());
+				set_level(((current() + delta) % count + count) % count);
+			}, .value = [level_name, current]() { return level_name(levels[current()]); }, .dropdown = true });
+		}
 		choice(QCoreApplication::translate("bpm", "Output Scaling"), g_cfg.video.output_scaling);
+		number(QCoreApplication::translate("settings_dialog", "RCAS Sharpening Strength"), g_cfg.video.rcas_sharpening_intensity, 5, QStringLiteral("%"), QString());
+		m_right.back().enabled = []() { return g_cfg.video.output_scaling == output_scaling_mode::fsr; };
 		toggle(QCoreApplication::translate("bpm", "Stretch To Display Area"), g_cfg.video.stretch_to_display_area);
 
 		header(QCoreApplication::translate("bpm", "Advanced"));
@@ -546,6 +597,15 @@ namespace bpm
 
 		header(QCoreApplication::translate("bpm", "Audio"));
 		number(QCoreApplication::translate("bpm", "Master Volume"), g_cfg.audio.volume, 5, QStringLiteral("%"), QString());
+
+		// The debug overlays, if the Debug tab of the settings is shown
+		if (const auto gui = m_window.get_gui_settings(); gui && gui->GetValue(gui::m_showDebugTab).toBool())
+		{
+			header(QCoreApplication::translate("settings_dialog", "Debug"));
+			toggle(QCoreApplication::translate("settings_dialog", "Debug Overlay"), g_cfg.video.debug_overlay);
+			toggle(QCoreApplication::translate("settings_dialog", "Debug Overlay For Pad Input"), g_cfg.io.pad_debug_overlay);
+			toggle(QCoreApplication::translate("settings_dialog", "Debug Overlay For Mouse Input"), g_cfg.io.mouse_debug_overlay);
+		}
 
 		// Changes only last for this session unless they are saved
 		header(QCoreApplication::translate("bpm", "Changes"));

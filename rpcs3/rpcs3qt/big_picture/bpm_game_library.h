@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bpm_settings.h"
+#include "bpm_cover_database.h"
 #include "rpcs3qt/gui_game_info.h"
 
 #include <QDateTime>
@@ -114,7 +115,17 @@ namespace bpm
 		static QString format_last_played(const QDateTime& last_played);
 		static std::string user_cover_dir();
 
-		// Picture of the game shown for a savestate (made by Big Picture Mode when the state is saved)
+		static QString region_code(const QString& serial);
+		static QString region_name(const QString& code);
+		static bool supports_move(const game_ptr& game);
+
+		static QImage badge_icon(const QString& name, const QColor& tint = QColor());
+
+		void download_all_covers();
+		bool is_downloading_covers() const { return m_download_all_running; }
+		QString covers_download_status() const;
+
+		// Picture of the game shown for a savestate
 		static std::string savestate_preview_path(const std::string& savestate_path);
 
 		// Looks for the newest savestate of every game again
@@ -132,6 +143,7 @@ namespace bpm
 	Q_SIGNALS:
 		void games_changed();
 		void artwork_loaded();
+		void covers_download_finished(bool success, const QString& message);
 
 	private:
 		void sort();
@@ -140,6 +152,12 @@ namespace bpm
 
 		void load_collections();
 		void save_collections();
+
+		void init_cover_database();
+		void reset_covers(const game_ptr& game);
+		bool auto_download_covers() const;
+		void request_covers(const game_ptr& game, bool for_3d);
+		void queue_all_covers();
 
 		game_list_frame* m_game_list = nullptr;
 		std::shared_ptr<gui_settings> m_gui_settings;
@@ -161,5 +179,10 @@ namespace bpm
 
 		u32 m_generation = 0;
 		u32 m_savestate_generation = 0;
+
+		std::unique_ptr<cover_database> m_covers;
+		bool m_index_requested = false;
+		bool m_download_all_pending = false;
+		bool m_download_all_running = false;
 	};
 }

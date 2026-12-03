@@ -5,6 +5,7 @@ add_library(rpcs3_ui STATIC
     big_picture/bpm_dialog.cpp
     big_picture/bpm_game_grid.cpp
     big_picture/bpm_game_menu.cpp
+    big_picture/bpm_cover_database.cpp
     big_picture/bpm_game_library.cpp
     big_picture/bpm_home_page.cpp
     big_picture/bpm_input.cpp
