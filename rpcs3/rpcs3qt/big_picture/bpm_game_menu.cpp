@@ -18,11 +18,14 @@
 #include "Emu/system_config.h"
 #include "Emu/savestate_utils.hpp"
 #include "Emu/Cell/Modules/sceNpTrophy.h"
+#include "Loader/PSF.h"
+#include "Emu/RSX/Overlays/overlay_message.h"
 
 #include <QCoreApplication>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
+#include <QTimer>
 
 #include <algorithm>
 #include <array>
@@ -40,6 +43,53 @@ namespace bpm
 	static constexpr qreal entry_gap = 8.0;
 	static constexpr qreal header_height = 52.0;
 	static constexpr qreal panel_padding = 32.0;
+
+	static QString inserted_disc_serial()
+	{
+		const std::string sfo = vfs::get("/dev_bdvd/PS3_GAME/PARAM.SFO");
+
+		if (sfo.empty())
+		{
+			return {};
+		}
+
+		return QString::fromStdString(std::string(psf::get_string(psf::load_object(sfo), "TITLE_ID")));
+	}
+
+	static void await_disc_signal(window& win, bool insert_signal, std::function<void(bool)> done)
+	{
+		struct waiter
+		{
+			QMetaObject::Connection connection;
+			std::function<void(bool)> done;
+			bool finished = false;
+		};
+
+		auto w = std::make_shared<waiter>();
+		w->done = std::move(done);
+
+		const auto finish = [w](bool ok)
+		{
+			if (std::exchange(w->finished, true))
+			{
+				return;
+			}
+
+			QObject::disconnect(w->connection);
+			w->done(ok);
+		};
+
+		w->connection = insert_signal
+			? QObject::connect(&win, &window::disc_insert_changed, &win, [finish](bool) { finish(true); })
+			: QObject::connect(&win, &window::disc_eject_changed, &win, [finish](bool) { finish(true); });
+
+		QTimer::singleShot(15000, &win, [finish]() { finish(false); });
+	}
+
+	static void disc_message(const QString& text)
+	{
+		rsx::overlays::queue_message(text.toStdString());
+	}
 
 	game_menu_page::game_menu_page(window& win, game_ptr game, bool quick_menu)
 		: page(win)
@@ -167,6 +217,14 @@ namespace bpm
 		{
 			open_savestates();
 		}});
+
+		if (m_window.can_eject_disc() || m_window.can_insert_disc())
+		{
+			m_left.push_back({ .text = QCoreApplication::translate("bpm", "Change Disc"), .activate = [this]()
+			{
+				open_disc_menu();
+			}, .image = load_ui_image(QStringLiteral("compat/rom.png")) });
+		}
 
 		m_left.push_back({ .text = QCoreApplication::translate("bpm", "Settings"), .icon = QStringLiteral("settings.png"), .activate = [this]()
 		{
@@ -302,6 +360,192 @@ namespace bpm
 		});
 
 		m_window.push_page(std::move(savestates));
+	}
+
+	void game_menu_page::open_disc_menu()
+	{
+		auto discs = std::make_unique<list_page>(m_window, QT_TRANSLATE_NOOP("bpm", "Change Disc"), m_game ? m_game->title : QString());
+
+		discs->set_builder([this]()
+		{
+			std::vector<list_item> items;
+
+			const bool inserted = m_window.can_eject_disc();
+			const bool can_insert = inserted || m_window.can_insert_disc();
+			const QString current = inserted ? inserted_disc_serial() : QString();
+			const QImage fallback = load_ui_image(QStringLiteral("compat/rom.png")).scaledToHeight(108, Qt::SmoothTransformation);
+
+			if (inserted)
+			{
+				list_item item;
+				item.label = QCoreApplication::translate("main_window", "Eject Disc");
+				item.description = QCoreApplication::translate("bpm", "Takes the disc out without putting another one in.");
+				item.icon = fallback;
+				item.activate = [this]() { eject_disc(); };
+				items.push_back(std::move(item));
+			}
+			else
+			{
+				items.push_back({ .label = QCoreApplication::translate("bpm", "No disc is inserted. Choose a game to insert its disc."), .enabled = []() { return false; } });
+			}
+
+			items.push_back({ .label = game_library::category_name(game_category::disc), .is_header = true });
+
+			std::vector<game_ptr> games;
+			for (const game_ptr& g : m_window.library().all())
+			{
+				if (g && g->info && g->category == game_category::disc && fs::is_dir(g->info->path))
+				{
+					games.push_back(g);
+				}
+			}
+
+			std::sort(games.begin(), games.end(), [](const game_ptr& a, const game_ptr& b)
+			{
+				return QString::localeAwareCompare(a->title, b->title) < 0;
+			});
+
+			for (const game_ptr& g : games)
+			{
+				const bool is_current = !current.isEmpty() && g->serial == current;
+
+				list_item item;
+				item.label = g->title;
+				item.tag = g->serial;
+				item.description = is_current
+					? QCoreApplication::translate("bpm", "This disc is in the console right now.")
+					: QCoreApplication::translate("bpm", "Takes out the current disc and puts this one in.");
+
+				if (is_current)
+				{
+					item.value = []() { return QCoreApplication::translate("bpm", "Inserted"); };
+				}
+
+				item.enabled = [can_insert, is_current]() { return can_insert && !is_current; };
+
+				QImage icon = g->icon.isNull() ? QImage(QString::fromStdString(g->info->icon_path)) : g->icon.toImage();
+				item.icon = icon.isNull() ? fallback : icon.scaledToHeight(108, Qt::SmoothTransformation);
+
+				item.activate = [this, g]() { change_disc(g); };
+				items.push_back(std::move(item));
+			}
+
+			if (games.empty())
+			{
+				items.push_back({ .label = QCoreApplication::translate("bpm", "There are no disc games in your library."), .enabled = []() { return false; } });
+			}
+
+			return items;
+		});
+
+		m_window.push_page(std::move(discs));
+	}
+
+	static void disc_change_failed(const QString& text)
+	{
+		gui_log.error("Big Picture Mode: changing the disc failed: %s", text.toStdString());
+		disc_message(text);
+	}
+
+	static void insert_disc_now(window& win, const std::string& path, const QString& title)
+	{
+		if (Emu.IsStopped())
+		{
+			return;
+		}
+
+		if (!win.can_insert_disc())
+		{
+			disc_change_failed(QCoreApplication::translate("bpm", "The game no longer accepts a new disc."));
+			return;
+		}
+
+		if (Emu.InsertDisc(path) != game_boot_result::no_errors)
+		{
+			disc_change_failed(QCoreApplication::translate("main_window", "Failed to insert disc"));
+			return;
+		}
+
+		await_disc_signal(win, false, [title](bool ok)
+		{
+			if (Emu.IsStopped())
+			{
+				return;
+			}
+
+			if (!ok)
+			{
+				disc_change_failed(QCoreApplication::translate("bpm", "The game did not respond to the new disc."));
+				return;
+			}
+
+			disc_message(QCoreApplication::translate("bpm", "Inserted %0").arg(title));
+		});
+	}
+
+	void game_menu_page::eject_disc()
+	{
+		gui_log.notice("Big Picture Mode: ejecting the disc from the home menu");
+
+		m_window.close_game_menu([&win = m_window]()
+		{
+			QTimer::singleShot(500, &win, [&win]()
+			{
+				await_disc_signal(win, true, [](bool ok)
+				{
+					if (!ok && !Emu.IsStopped())
+					{
+						disc_change_failed(QCoreApplication::translate("bpm", "The game did not respond to the disc being ejected."));
+					}
+				});
+
+				Emu.EjectDisc();
+			});
+		});
+	}
+
+	void game_menu_page::change_disc(const game_ptr& disc)
+	{
+		if (!disc || !disc->info)
+		{
+			return;
+		}
+
+		const std::string path = disc->info->path;
+		const QString title = disc->title;
+		const bool eject_first = m_window.can_eject_disc();
+
+		gui_log.notice("Big Picture Mode: changing the disc to '%s' (eject first=%d)", path, eject_first);
+
+		m_window.close_game_menu([&win = m_window, path, title, eject_first]()
+		{
+			QTimer::singleShot(500, &win, [&win, path, title, eject_first]()
+			{
+				if (!eject_first)
+				{
+					insert_disc_now(win, path, title);
+					return;
+				}
+
+				await_disc_signal(win, true, [&win, path, title](bool ok)
+				{
+					if (Emu.IsStopped())
+					{
+						return;
+					}
+
+					if (!ok)
+					{
+						disc_change_failed(QCoreApplication::translate("bpm", "The game did not respond to the disc being ejected."));
+						return;
+					}
+
+					QTimer::singleShot(1000, &win, [&win, path, title]() { insert_disc_now(win, path, title); });
+				});
+
+				Emu.EjectDisc();
+			});
+		});
 	}
 
 	void game_menu_page::open_power_menu()

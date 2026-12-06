@@ -143,6 +143,8 @@ namespace bpm
 
 		qApp->installEventFilter(this);
 
+		connect(qApp, &QGuiApplication::applicationStateChanged, this, [this]() { update_cursor(); });
+
 		m_progress_monitor.setInterval(250);
 		connect(&m_progress_monitor, &QTimer::timeout, this, &window::check_game_progress);
 
@@ -202,7 +204,7 @@ namespace bpm
 
 	void window::update_cursor()
 	{
-		const bool hide = isVisible() && isActiveWindow() && !(m_game_window && m_game_window_shown);
+		const bool hide = isVisible() && QGuiApplication::applicationState() == Qt::ApplicationActive && !(m_game_window && m_game_window_shown);
 
 		if (hide == m_cursor_hidden)
 		{
@@ -491,6 +493,7 @@ namespace bpm
 		}
 
 		hide();
+		update_cursor();
 	}
 
 	void window::hide_game_window()
@@ -499,12 +502,13 @@ namespace bpm
 		{
 			m_game_window_shown = false;
 			m_game_window->setGeometry(QRect(QPoint(width(), 0), size()));
-			update_cursor();
 		}
 		else
 		{
 			show_on_target_screen();
 		}
+
+		update_cursor();
 
 		if (QWindow* handle = windowHandle())
 		{

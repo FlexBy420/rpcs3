@@ -330,14 +330,18 @@ extern bool send_open_home_menu_cmds()
 		return false;
 	}
 
+	const auto cbm = g_fxo->try_get<sysutil_cb_manager>();
+	const bool begin_drawing = !cbm || !cbm->draw_cb_started;
+
 	// TODO: handle CELL_SYSUTIL_BGMPLAYBACK_STATUS_DISABLE
-	if (sysutil_send_system_cmd(CELL_SYSUTIL_DRAWING_BEGIN, 0) < 0 ||
+	if ((begin_drawing && sysutil_send_system_cmd(CELL_SYSUTIL_DRAWING_BEGIN, 0) < 0) ||
 		sysutil_send_system_cmd(CELL_SYSUTIL_SYSTEM_MENU_OPEN, 0) < 0 ||
 		sysutil_send_system_cmd(CELL_SYSUTIL_BGMPLAYBACK_PLAY, 0) < 0)
 	{
 		return false;
 	}
 
+	status->drawing = begin_drawing;
 	status->active = true;
 	return true;
 }
@@ -354,7 +358,11 @@ extern void send_close_home_menu_cmds()
 	// TODO: handle CELL_SYSUTIL_BGMPLAYBACK_STATUS_DISABLE
 	sysutil_send_system_cmd(CELL_SYSUTIL_BGMPLAYBACK_STOP, 0);
 	sysutil_send_system_cmd(CELL_SYSUTIL_SYSTEM_MENU_CLOSE, 0);
-	sysutil_send_system_cmd(CELL_SYSUTIL_DRAWING_END, 0);
+
+	if (status->drawing.exchange(false))
+	{
+		sysutil_send_system_cmd(CELL_SYSUTIL_DRAWING_END, 0);
+	}
 
 	status->active = false;
 }

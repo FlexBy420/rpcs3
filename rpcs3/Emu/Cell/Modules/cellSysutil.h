@@ -321,6 +321,7 @@ template <u32 BaseEvent>
 struct SysutilEventStatus
 {
 	atomic_t<bool> active = false;
+	atomic_t<bool> drawing = false;
 };
 
 extern atomic_t<usz> g_sysutil_callback_id_assigner;

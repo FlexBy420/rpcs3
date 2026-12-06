@@ -2124,6 +2124,8 @@ void main_window::OpenBigPicture(bool play_intro)
 	if (!m_big_picture)
 	{
 		m_big_picture = new bpm::window(m_gui_settings, m_emu_settings, m_persistent_settings, m_game_list_frame);
+		m_big_picture->set_disc_eject_available(ui->ejectDiscAct->isEnabled());
+		m_big_picture->set_disc_insert_available(ui->insertDiscAct->isEnabled());
 
 		connect(m_big_picture, &bpm::window::request_boot, this, [this](const game_info& game, cfg_mode mode, const std::string& savestate)
 		{
@@ -2377,11 +2379,21 @@ void main_window::OnAddBreakpoint(u32 addr) const
 void main_window::OnEnableDiscEject(bool enabled) const
 {
 	ui->ejectDiscAct->setEnabled(enabled);
+
+	if (m_big_picture)
+	{
+		m_big_picture->set_disc_eject_available(enabled);
+	}
 }
 
 void main_window::OnEnableDiscInsert(bool enabled) const
 {
 	ui->insertDiscAct->setEnabled(enabled);
+
+	if (m_big_picture)
+	{
+		m_big_picture->set_disc_insert_available(enabled);
+	}
 }
 
 void main_window::BootRecentAction(const QAction* act, bool is_savestate)

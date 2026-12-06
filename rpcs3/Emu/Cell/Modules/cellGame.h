@@ -373,6 +373,7 @@ struct disc_change_manager
 
 	std::mutex mtx;
 	atomic_t<bool> is_inserting = false;
+	atomic_t<bool> is_ejecting = false;
 	vm::ptr<CellGameDiscEjectCallback> eject_callback = vm::null;
 	vm::ptr<CellGameDiscInsertCallback> insert_callback = vm::null;
 

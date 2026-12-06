@@ -57,6 +57,9 @@ namespace bpm
 		void load_state(u32 save_index, const QString& text);
 		void open_savestates();
 		void open_power_menu();
+		void open_disc_menu();
+		void change_disc(const game_ptr& disc);
+		void eject_disc();
 
 		std::vector<entry>& entries(column col) { return col == left_column ? m_left : m_right; }
 		bool is_enabled(const entry& e) const { return !e.enabled || e.enabled(); }

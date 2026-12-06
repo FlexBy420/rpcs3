@@ -1136,6 +1136,82 @@ namespace bpm
 		return items;
 	}
 
+	static std::vector<std::string> game_folders()
+	{
+		const std::string hdd0 = rpcs3::utils::get_hdd0_dir();
+		std::vector<std::string> folders{ rpcs3::utils::get_games_dir() };
+
+		for (const auto& [serial, path] : Emu.GetGamesConfig().get_games())
+		{
+			if (path.empty() || Emu.IsPathInsideDir(path, hdd0, false))
+			{
+				continue;
+			}
+
+			std::string parent = fs::get_parent_dir(path);
+			fmt::trim_back(parent, fs::delim);
+
+			if (parent.size() <= 3 || parent.back() == ':' || !fs::is_dir(parent))
+			{
+				continue;
+			}
+
+			folders.push_back(std::move(parent));
+		}
+
+		for (std::string& folder : folders)
+		{
+			fmt::trim_back(folder, fs::delim);
+		}
+
+		std::sort(folders.begin(), folders.end());
+		folders.erase(std::unique(folders.begin(), folders.end()), folders.end());
+
+		std::vector<std::string> result;
+
+		for (const std::string& folder : folders)
+		{
+			if (std::none_of(result.cbegin(), result.cend(), [&](const std::string& outer) { return Emu.IsPathInsideDir(folder, outer, false); }))
+			{
+				result.push_back(folder);
+			}
+		}
+
+		return result;
+	}
+
+	static void rescan_game_folders(window& win)
+	{
+		const std::vector<std::string> folders = game_folders();
+
+		gui_log.notice("Big Picture Mode: rescanning %d game folders", folders.size());
+
+		win.run_async<u32>(QCoreApplication::translate("bpm", "Looking for new games..."), [folders]()
+		{
+			u32 added = 0;
+
+			for (const std::string& folder : folders)
+			{
+				if (fs::is_dir(folder))
+				{
+					added += Emu.AddGamesFromDir(folder);
+				}
+			}
+
+			return added;
+		},
+		[&win](u32 added)
+		{
+			gui_log.notice("Big Picture Mode: rescan added %d games", added);
+
+			win.game_list()->Refresh(true);
+
+			win.show_message(QCoreApplication::translate("bpm", "Rescan Game Folders"), added
+				? QCoreApplication::translate("bpm", "Games added to the library: %0").arg(added)
+				: QCoreApplication::translate("bpm", "No new games were found."));
+		});
+	}
+
 	static std::vector<list_item> build_bpm_settings_items(window& win)
 	{
 		std::shared_ptr<gui_settings> settings = win.get_gui_settings();
@@ -1212,6 +1288,20 @@ namespace bpm
 
 			items.push_back(toggle(settings::download_covers, QCoreApplication::translate("bpm", "Download covers automatically"),
 				QCoreApplication::translate("bpm", "Downloads the cover of a disc game from the RPCS3 wiki the first time it's shown with covers or 3D covers. Every cover is only downloaded once.\n\nDigital games have no covers. Covers you added yourself are never replaced.")));
+
+			{
+				QStringList folders;
+				for (const std::string& folder : game_folders())
+				{
+					folders << QDir::toNativeSeparators(QString::fromStdString(folder));
+				}
+
+				list_item item;
+				item.label = QCoreApplication::translate("bpm", "Rescan game folders");
+				item.description = QCoreApplication::translate("bpm", "Looks for new games in the folders your games are already in and adds them to the library.\n\n%0").arg(folders.join(QLatin1Char('\n')));
+				item.activate = [&win]() { rescan_game_folders(win); };
+				items.push_back(std::move(item));
+			}
 
 			items.push_back({ .label = QCoreApplication::translate("bpm", "Game Details"), .is_header = true });
 

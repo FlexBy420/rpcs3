@@ -266,20 +266,31 @@ disc_change_manager::~disc_change_manager()
 
 error_code disc_change_manager::register_callbacks(vm::ptr<CellGameDiscEjectCallback> func_eject, vm::ptr<CellGameDiscInsertCallback> func_insert)
 {
-	std::lock_guard lock(mtx);
-
-	eject_callback = func_eject;
-	insert_callback = func_insert;
-
-	const bool is_disc_mounted = fs::is_dir(vfs::get("/dev_bdvd/PS3_GAME"));
-
-	if (state == eject_state::unknown)
+	const auto do_register = [&]() -> void
 	{
-		state = is_disc_mounted ? eject_state::inserted : eject_state::ejected;
-	}
+		eject_callback = func_eject;
+		insert_callback = func_insert;
 
-	g_emu_callbacks.enable_disc_eject(!!func_eject && is_disc_mounted);
-	g_emu_callbacks.enable_disc_insert(!!func_insert && !is_disc_mounted);
+		const bool is_disc_mounted = fs::is_dir(vfs::get("/dev_bdvd/PS3_GAME"));
+
+		if (state == eject_state::unknown)
+		{
+			state = is_disc_mounted ? eject_state::inserted : eject_state::ejected;
+		}
+
+		g_emu_callbacks.enable_disc_eject(!!func_eject && is_disc_mounted);
+		g_emu_callbacks.enable_disc_insert(!!func_insert && !is_disc_mounted);
+	};
+
+	if (is_inserting || is_ejecting)
+	{
+		do_register();
+	}
+	else
+	{
+		std::lock_guard lock(mtx);
+		do_register();
+	}
 
 	return CELL_OK;
 }
@@ -295,7 +306,7 @@ error_code disc_change_manager::unregister_callbacks()
 		g_emu_callbacks.enable_disc_insert(false);
 	};
 
-	if (is_inserting)
+	if (is_inserting || is_ejecting)
 	{
 		// NOTE: The insert_callback is known to call cellGameUnregisterDiscChangeCallback.
 		// So we keep it out of the mutex lock until it proves to be an issue.
@@ -332,8 +343,11 @@ void disc_change_manager::eject_disc()
 		auto& dcm = g_fxo->get<disc_change_manager>();
 		std::lock_guard lock(dcm.mtx);
 
+		dcm.is_ejecting = true;
+
 		cellGame.notice("Executing eject_callback...");
 		dcm.eject_callback(cb_ppu);
+		dcm.is_ejecting = false;
 
 		ensure(vfs::unmount("/dev_bdvd"));
 		ensure(vfs::unmount("/dev_ps2disc"));

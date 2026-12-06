@@ -136,6 +136,11 @@ namespace bpm
 
 		void remove_page(page* p) { pop_busy(p); }
 
+		void set_disc_eject_available(bool available) { m_disc_eject_available = available; Q_EMIT disc_eject_changed(available); }
+		void set_disc_insert_available(bool available) { m_disc_insert_available = available; Q_EMIT disc_insert_changed(available); }
+		bool can_eject_disc() const { return m_disc_eject_available; }
+		bool can_insert_disc() const { return m_disc_insert_available; }
+
 	Q_SIGNALS:
 		void request_boot(const game_info& game, cfg_mode mode, const std::string& savestate);
 		void request_exit();
@@ -144,6 +149,8 @@ namespace bpm
 		void user_changed();
 		void request_update_check();
 		void request_language_change(const QString& code);
+		void disc_eject_changed(bool available);
+		void disc_insert_changed(bool available);
 
 	protected:
 		bool eventFilter(QObject* watched, QEvent* event) override;
@@ -318,6 +325,8 @@ namespace bpm
 
 		bool m_shader_skip_available = false;
 		bool m_skip_key_held = false;
+		bool m_disc_eject_available = false;
+		bool m_disc_insert_available = false;
 		double m_shader_skip = 0.0;
 
 		game_ptr m_movie_candidate;
