@@ -529,10 +529,6 @@ namespace bpm
 			p.setPen(QPen(ring, 4.0));
 			p.setBrush(Qt::NoBrush);
 			p.drawRoundedRect(rect.adjusted(-3, -3, 3, 3), 16, 16);
-			QColor glow = colors::accent.lighter(130);
-			glow.setAlphaF(static_cast<float>(focus * 0.8));
-			p.setPen(QPen(glow, 3.0));
-			p.drawRoundedRect(rect.adjusted(-9, -9, 9, 9), 20, 20);
 			p.restore();
 		}
 	}

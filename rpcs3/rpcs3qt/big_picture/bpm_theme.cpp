@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
+#include <vector>
 
 namespace bpm
 {
@@ -311,16 +313,6 @@ namespace bpm
 		p.setBrush(mix(back, focus_back, focus));
 		p.setPen(QPen(focus > 0.5 ? QColor(255, 255, 255, 255) : colors::plate_border, 1.5));
 		p.drawRoundedRect(rect, radius, radius);
-
-		// Focus ring
-		if (focus > 0.0)
-		{
-			QColor ring = colors::blueberry;
-			ring.setAlphaF(static_cast<float>(focus));
-			p.setBrush(Qt::NoBrush);
-			p.setPen(QPen(ring, 3.0));
-			p.drawRoundedRect(rect.adjusted(-5, -5, 5, 5), radius + 4, radius + 4);
-		}
 
 		p.restore();
 
@@ -657,6 +649,128 @@ namespace bpm
 		return target;
 	}
 
+	static QImage make_shadow_image(int core_w, int core_h, int box, qreal corner)
+	{
+		const int pad = box * 3 + 2;
+		const int w = core_w + 2 * pad;
+		const int h = core_h + 2 * pad;
+
+		QImage shape(w, h, QImage::Format_ARGB32_Premultiplied);
+		shape.fill(Qt::transparent);
+		{
+			QPainter sp(&shape);
+			sp.setRenderHint(QPainter::Antialiasing, true);
+			sp.setPen(Qt::NoPen);
+			sp.setBrush(Qt::black);
+			sp.drawRoundedRect(QRectF(pad, pad, core_w, core_h), corner, corner);
+		}
+
+		std::vector<float> alpha(static_cast<usz>(w) * h);
+		std::vector<float> temp(alpha.size());
+
+		for (int y = 0; y < h; y++)
+		{
+			const QRgb* line = reinterpret_cast<const QRgb*>(shape.constScanLine(y));
+			for (int x = 0; x < w; x++)
+			{
+				alpha[static_cast<usz>(y) * w + x] = qAlpha(line[x]) / 255.0f;
+			}
+		}
+
+		const auto blur = [&](int length, int lines, int step, int line_step)
+		{
+			const float scale = 1.0f / (2 * box + 1);
+
+			for (int line = 0; line < lines; line++)
+			{
+				const usz base = static_cast<usz>(line) * line_step;
+				float sum = 0.0f;
+
+				for (int i = 0; i <= box && i < length; i++)
+				{
+					sum += alpha[base + static_cast<usz>(i) * step];
+				}
+
+				for (int i = 0; i < length; i++)
+				{
+					temp[base + static_cast<usz>(i) * step] = sum * scale;
+
+					if (const int add = i + box + 1; add < length)
+					{
+						sum += alpha[base + static_cast<usz>(add) * step];
+					}
+
+					if (const int sub = i - box; sub >= 0)
+					{
+						sum -= alpha[base + static_cast<usz>(sub) * step];
+					}
+				}
+			}
+
+			alpha.swap(temp);
+		};
+
+		for (int pass = 0; pass < 3; pass++)
+		{
+			blur(w, h, 1, w);
+			blur(h, w, w, 1);
+		}
+
+		QImage result(w, h, QImage::Format_ARGB32_Premultiplied);
+		for (int y = 0; y < h; y++)
+		{
+			QRgb* line = reinterpret_cast<QRgb*>(result.scanLine(y));
+			for (int x = 0; x < w; x++)
+			{
+				line[x] = qRgba(0, 0, 0, std::clamp(static_cast<int>(alpha[static_cast<usz>(y) * w + x] * 255.0f + 0.5f), 0, 255));
+			}
+		}
+
+		return result;
+	}
+
+	void draw_soft_shadow(QPainter& p, const QRectF& rect, qreal radius, qreal blur, qreal offset_y, qreal opacity)
+	{
+		if (opacity <= 0.0 || blur <= 0.0 || rect.isEmpty())
+		{
+			return;
+		}
+
+		constexpr qreal resolution = 0.25;
+		const int core_w = std::max(1, static_cast<int>(std::lround(rect.width() * resolution)));
+		const int core_h = std::max(1, static_cast<int>(std::lround(rect.height() * resolution)));
+		const int box = std::max(1, static_cast<int>(std::lround(blur * resolution / 3.0)));
+		const int pad = box * 3 + 2;
+
+		static std::map<std::tuple<int, int, int>, QImage> cache;
+		auto it = cache.find({ core_w, core_h, box });
+		if (it == cache.end())
+		{
+			if (cache.size() > 64)
+			{
+				cache.clear();
+			}
+
+			it = cache.emplace(std::make_tuple(core_w, core_h, box), make_shadow_image(core_w, core_h, box, radius * resolution)).first;
+		}
+
+		const qreal sx = rect.width() / core_w;
+		const qreal sy = rect.height() / core_h;
+		const QRectF target = rect.adjusted(-pad * sx, -pad * sy + offset_y, pad * sx, pad * sy + offset_y);
+
+		QPainterPath outside;
+		outside.addRect(target.united(rect));
+		QPainterPath tile;
+		tile.addRoundedRect(rect, radius, radius);
+
+		p.save();
+		p.setClipPath(outside.subtracted(tile), Qt::IntersectClip);
+		p.setOpacity(p.opacity() * std::min(opacity, 1.0));
+		p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+		p.drawImage(target, it->second);
+		p.restore();
+	}
+
 	void draw_game_tile(QPainter& p, const QRectF& rect, const QPixmap& art, const QString& title, qreal focus, tile_style style)
 	{
 		constexpr qreal radius = 8.0;
@@ -682,16 +796,9 @@ namespace bpm
 			return;
 		}
 
-		// Fake drop shadow
 		if (focus > 0.0)
 		{
-			p.setPen(Qt::NoPen);
-			for (int i = 3; i >= 1; i--)
-			{
-				const qreal spread = i * 6.0 * focus;
-				p.setBrush(QColor(0, 0, 0, static_cast<int>(38 * focus)));
-				p.drawRoundedRect(rect.adjusted(-spread, -spread + 10.0 * focus, spread, spread + 10.0 * focus), radius + spread, radius + spread);
-			}
+			draw_soft_shadow(p, rect, radius, 10.0 + 16.0 * focus, 10.0 * focus, 0.6 * focus);
 		}
 
 		QPainterPath clip;

@@ -215,6 +215,7 @@ namespace bpm
 				const std::string selected = np::avatar::get_selected_avatar(m_user_id);
 				for (usz i = 0; i < m_paths.size(); i++)
 				{
+					m_visible.push_back(i);
 					if (m_paths[i] == selected) m_selected = i;
 				}
 
@@ -234,6 +235,11 @@ namespace bpm
 						{
 							m_images[i] = w->resultAt(index);
 							m_usable[i] = !m_images[i].isNull();
+
+							if (!m_usable[i])
+							{
+								hide_avatar(i);
+							}
 						}
 					}
 				});
@@ -268,6 +274,23 @@ namespace bpm
 				}
 			}
 
+			void hide_avatar(usz index)
+			{
+				const auto it = std::find(m_visible.begin(), m_visible.end(), index);
+				if (it == m_visible.end())
+				{
+					return;
+				}
+
+				const usz pos = static_cast<usz>(it - m_visible.begin());
+				m_visible.erase(it);
+
+				if (m_selected > pos || m_selected >= m_visible.size())
+				{
+					m_selected--;
+				}
+			}
+
 			void update(double dt) override
 			{
 				m_scroll = approach(m_scroll, m_scroll_target, dt, 12.0);
@@ -275,7 +298,7 @@ namespace bpm
 
 			void on_button(button btn, bool /*is_repeat*/) override
 			{
-				const s64 count = static_cast<s64>(m_paths.size());
+				const s64 count = static_cast<s64>(m_visible.size());
 				const s64 sel = static_cast<s64>(m_selected);
 				const s64 cols = static_cast<s64>(m_columns);
 				s64 next = sel;
@@ -288,13 +311,14 @@ namespace bpm
 				case button::down: if (sel + cols < count) next = sel + cols; break;
 				case button::confirm:
 				{
-					if (!m_usable[m_selected])
+					const usz index = m_visible[m_selected];
+					if (!m_usable[index])
 					{
 						play_ui_sound(ui_sound::error);
 						break;
 					}
 
-					if (!np::avatar::set_selected_avatar(m_user_id, m_paths[m_selected]))
+					if (!np::avatar::set_selected_avatar(m_user_id, m_paths[index]))
 					{
 						m_window.show_message(QCoreApplication::translate("bpm", "Error"), QCoreApplication::translate("avatar_selection_dialog", "Failed to save the avatar of user %0.").arg(QString::fromStdString(m_user_id)), true);
 						break;
@@ -340,9 +364,9 @@ namespace bpm
 				draw_text_shadowed(p, QRectF(metrics::margin, 100, size.width() - 2 * metrics::margin, 60), Qt::AlignLeft | Qt::AlignVCenter, QCoreApplication::translate("bpm", "Avatar"), colors::text);
 
 				p.setFont(make_font(22, QFont::DemiBold, 1.0));
-				const QString status = m_paths.size() <= 1
+				const QString status = m_visible.size() <= 1
 					? QCoreApplication::translate("bpm", "No PSN avatars are installed for this user. You can install avatar packages (PKG) in the regular RPCS3 window.")
-					: QCoreApplication::translate("bpm", "%0 avatars").arg(m_paths.size() - 1);
+					: QCoreApplication::translate("bpm", "%0 avatars").arg(m_visible.size() - 1);
 				draw_text_shadowed(p, QRectF(metrics::margin, 160, size.width() - 2 * metrics::margin, 36), Qt::AlignLeft | Qt::AlignVCenter, status, QColor(210, 216, 226));
 
 				constexpr qreal tile = 150.0;
@@ -361,8 +385,9 @@ namespace bpm
 
 				p.setClipRect(QRectF(0, top - 20, size.width(), view_h + 30));
 
-				for (usz i = 0; i < m_paths.size(); i++)
+				for (usz i = 0; i < m_visible.size(); i++)
 				{
+					const usz index = m_visible[i];
 					const qreal x = metrics::margin + (i % m_columns) * (tile + gap);
 					const qreal y = top + (i / m_columns) * (tile + gap) - m_scroll;
 
@@ -371,15 +396,15 @@ namespace bpm
 					const QRectF rect(x, y, tile, tile);
 					draw_button_plate(p, rect, i == m_selected ? 1.0 : 0.0, button_style::normal, 12.0);
 
-					if (!m_images[i].isNull())
+					if (!m_images[index].isNull())
 					{
-						p.drawImage(rect.adjusted(8, 8, -8, -8), m_images[i]);
+						p.drawImage(rect.adjusted(8, 8, -8, -8), m_images[index]);
 					}
 					else
 					{
 						p.setPen(i == m_selected ? colors::focus_text : colors::text_dim);
 						p.setFont(make_font(18));
-						p.drawText(rect, Qt::AlignCenter | Qt::TextWordWrap, i == 0 ? QCoreApplication::translate("bpm", "Default") : QCoreApplication::translate("bpm", "Loading..."));
+						p.drawText(rect, Qt::AlignCenter | Qt::TextWordWrap, index == 0 ? QCoreApplication::translate("bpm", "Default") : QCoreApplication::translate("bpm", "Loading..."));
 					}
 				}
 
@@ -391,6 +416,7 @@ namespace bpm
 			std::vector<std::string> m_paths;
 			std::vector<QImage> m_images;
 			std::vector<bool> m_usable;
+			std::vector<usz> m_visible;
 			std::shared_ptr<QFutureWatcher<QImage>> m_watcher;
 			usz m_selected = 0;
 			usz m_columns = 1;

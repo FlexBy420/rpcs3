@@ -204,7 +204,8 @@ namespace bpm
 
 	void window::update_cursor()
 	{
-		const bool hide = isVisible() && QGuiApplication::applicationState() == Qt::ApplicationActive && !(m_game_window && m_game_window_shown);
+		const bool game_shown = m_game_window && m_game_window_shown;
+		const bool hide = isVisible() && QGuiApplication::applicationState() == Qt::ApplicationActive && (!game_shown || !m_gui_settings->GetValue(gui::gs_showMouseFs).toBool());
 
 		if (hide == m_cursor_hidden)
 		{
