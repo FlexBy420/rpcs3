@@ -192,11 +192,42 @@ namespace bpm
 			});
 		}
 
+		if (event->type() == QEvent::ActivationChange)
+		{
+			update_cursor();
+		}
+
 		QWidget::changeEvent(event);
+	}
+
+	void window::update_cursor()
+	{
+		const bool hide = isVisible() && isActiveWindow() && !(m_game_window && m_game_window_shown);
+
+		if (hide == m_cursor_hidden)
+		{
+			return;
+		}
+
+		m_cursor_hidden = hide;
+
+		if (hide)
+		{
+			QGuiApplication::setOverrideCursor(Qt::BlankCursor);
+		}
+		else
+		{
+			QGuiApplication::restoreOverrideCursor();
+		}
 	}
 
 	window::~window()
 	{
+		if (std::exchange(m_cursor_hidden, false))
+		{
+			QGuiApplication::restoreOverrideCursor();
+		}
+
 		m_display_awake_timer.stop();
 		display_sleep_user_activity(false);
 
@@ -455,6 +486,7 @@ namespace bpm
 			m_game_window->setGeometry(QRect(QPoint(0, 0), size()));
 			m_game_window->requestActivate();
 			m_game_window_shown = true;
+			update_cursor();
 			return;
 		}
 
@@ -467,6 +499,7 @@ namespace bpm
 		{
 			m_game_window_shown = false;
 			m_game_window->setGeometry(QRect(QPoint(width(), 0), size()));
+			update_cursor();
 		}
 		else
 		{
@@ -779,6 +812,7 @@ namespace bpm
 		gui_log.notice("Big Picture Mode: the game is shown inside Big Picture Mode");
 		m_game_window = game_window;
 		m_game_window_shown = false;
+		update_cursor();
 
 		if (m_state == state::game_running)
 		{
@@ -959,6 +993,7 @@ namespace bpm
 		m_closing_game = false;
 		m_game_menu_paused = false;
 		m_game_window_shown = false;
+		update_cursor();
 		m_game_window.clear();
 
 		if (std::exchange(m_quit_after_game, false))
@@ -1739,6 +1774,16 @@ namespace bpm
 		QWidget::keyReleaseEvent(event);
 	}
 
+	QPointF window::stick(bool right) const
+	{
+		return m_input ? m_input->stick(right) : QPointF();
+	}
+
+	bool window::is_button_held(button btn) const
+	{
+		return m_input && m_input->is_held(btn);
+	}
+
 	void window::keyPressEvent(QKeyEvent* event)
 	{
 		if (m_game_window && m_game_window_shown)
@@ -1974,13 +2019,16 @@ namespace bpm
 			texts.push_back(a.text);
 		}
 
-		push_page(std::make_unique<choice_dialog>(*this, tr("Power"), std::move(texts), -1, [actions](int index)
+		auto dialog = std::make_unique<choice_dialog>(*this, tr("Power"), std::move(texts), -1, [actions](int index)
 		{
 			if (index >= 0 && static_cast<usz>(index) < actions.size() && actions[index].run)
 			{
 				actions[index].run();
 			}
-		}));
+		});
+
+		dialog->set_separators({ 2 });
+		push_page(std::move(dialog));
 	}
 
 	void window::exit_big_picture(bool quit)
@@ -2391,21 +2439,39 @@ namespace bpm
 				p.restore();
 			}
 
+			const QFont name_font = make_font(24, QFont::DemiBold);
 			p.setPen(colors::text);
-			p.setFont(make_font(24, QFont::DemiBold));
-			p.drawText(QRectF(avatar.right() + 18, y, menu_width - 160, 30), Qt::AlignLeft | Qt::AlignVCenter, m_user_name);
-			p.setPen(colors::text_dim);
-			p.setFont(make_font(18));
-			p.drawText(QRectF(avatar.right() + 18, y + 28, menu_width - 160, 28), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(Emu.GetUsr()));
+			p.setFont(name_font);
+			p.drawText(QRectF(avatar.right() + 18, y, menu_width - 160, avatar.height()), Qt::AlignLeft | Qt::AlignVCenter, elide_text(p, name_font, m_user_name, menu_width - 160));
 			y += 90.0;
 		}
 
+		qreal items_h = 0.0;
+		qreal selected_top = 0.0;
+		qreal selected_bottom = 0.0;
+
+		for (usz i = 0; i < m_menu_items.size(); i++)
+		{
+			if (i == m_menu_selected) selected_top = items_h;
+			items_h += 72.0;
+			if (i == m_menu_selected) selected_bottom = items_h;
+			if (m_menu_items[i].separator_after) items_h += 30.0;
+		}
+
+		const qreal items_top = y;
+		const qreal available = std::max(1.0, panel.bottom() - 20.0 - items_top);
+		const qreal squeeze = std::clamp(available / std::max(1.0, items_h), 0.8, 1.0);
+		const qreal scroll = std::clamp(selected_bottom * squeeze - available, 0.0, std::max(0.0, items_h * squeeze - available));
+		y = items_top - std::min(scroll, selected_top * squeeze);
+
+		p.save();
+		p.setClipRect(QRectF(panel.left(), items_top - 6, panel.width(), available + 6));
 		p.setFont(make_font(26, QFont::DemiBold));
 
 		for (usz i = 0; i < m_menu_items.size(); i++)
 		{
 			const bool selected = i == m_menu_selected;
-			const QRectF item(panel.left() + 24, y, menu_width - 48, 62);
+			const QRectF item(panel.left() + 24, y, menu_width - 48, 62 * squeeze);
 
 			if (selected)
 			{
@@ -2432,16 +2498,17 @@ namespace bpm
 			p.setPen(fg);
 			p.setFont(make_font(26, QFont::DemiBold));
 			p.drawText(item.adjusted(text_left, 0, -22, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, m_menu_items[i].text);
-			y += 72.0;
+			y += 72.0 * squeeze;
 
 			// Separate the exit items
 			if (m_menu_items[i].separator_after)
 			{
-				p.fillRect(QRectF(panel.left() + 40, y + 8, menu_width - 80, 1), QColor(255, 255, 255, 40));
-				y += 30.0;
+				p.fillRect(QRectF(panel.left() + 40, y + 8 * squeeze, menu_width - 80, 1), QColor(255, 255, 255, 40));
+				y += 30.0 * squeeze;
 			}
 		}
 
+		p.restore();
 		p.restore();
 	}
 

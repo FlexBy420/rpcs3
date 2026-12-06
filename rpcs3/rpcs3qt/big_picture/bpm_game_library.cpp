@@ -53,14 +53,14 @@ namespace bpm
 	{
 		switch (category)
 		{
-		case game_category::hdd: return QCoreApplication::translate("bpm", "HDD Games");
-		case game_category::disc: return QCoreApplication::translate("bpm", "Disc Games");
-		case game_category::ps1: return QCoreApplication::translate("bpm", "PS1 Games");
-		case game_category::ps2: return QCoreApplication::translate("bpm", "PS2 Games");
-		case game_category::psp: return QCoreApplication::translate("bpm", "PSP Games");
+		case game_category::hdd: return QCoreApplication::translate("main_window", "HDD Games");
+		case game_category::disc: return QCoreApplication::translate("main_window", "Disc Games");
+		case game_category::ps1: return QCoreApplication::translate("main_window", "PS1 Games");
+		case game_category::ps2: return QCoreApplication::translate("main_window", "PS2 Games");
+		case game_category::psp: return QCoreApplication::translate("main_window", "PSP Games");
 		case game_category::home: return QCoreApplication::translate("bpm", "Home");
 		case game_category::media: return QCoreApplication::translate("bpm", "Audio/Video");
-		case game_category::os: return QCoreApplication::translate("bpm", "Operating System");
+		case game_category::os: return QCoreApplication::translate("main_window", "Operating System");
 		case game_category::other:
 		case game_category::count: break;
 		}
@@ -1170,7 +1170,7 @@ namespace bpm
 	{
 		if (!last_played.isValid())
 		{
-			return QCoreApplication::translate("bpm", "Never played");
+			return QCoreApplication::translate("game_list_table", "Never played");
 		}
 
 		const qint64 days = last_played.date().daysTo(QDate::currentDate());

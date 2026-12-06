@@ -57,6 +57,8 @@ namespace bpm
 	public:
 		choice_dialog(window& win, QString title, std::vector<QString> choices, int current, std::function<void(int)> chosen);
 
+		void set_separators(std::vector<int> after) { m_separators = std::move(after); }
+
 		bool is_overlay() const override { return true; }
 		void update(double dt) override;
 		void paint(QPainter& p, const QSizeF& size) override;
@@ -69,6 +71,7 @@ namespace bpm
 		int m_current = 0;
 		int m_selected = 0;
 		std::function<void(int)> m_chosen;
+		std::vector<int> m_separators;
 		qreal m_anim = 0.0;
 		qreal m_scroll = 0.0;
 		bool m_done = false;

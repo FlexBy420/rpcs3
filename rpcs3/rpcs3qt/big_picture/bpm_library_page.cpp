@@ -127,7 +127,7 @@ namespace bpm
 		if (id == "savestates") return QCoreApplication::translate("bpm", "With Savestates");
 		if (id == "hidden") return QCoreApplication::translate("bpm", "Hidden Games");
 		if (id.startsWith(collection_prefix)) return id.mid(collection_prefix.size());
-		return QCoreApplication::translate("bpm", "All Games");
+		return QCoreApplication::translate("screenshot_manager_dialog", "All Games");
 	}
 
 	std::vector<library_page::filter> library_page::filters() const
@@ -397,7 +397,7 @@ namespace bpm
 			buttons.push_back({ QCoreApplication::translate("bpm", "Rename"), [this, collection]()
 			{
 				m_window.ask_text({
-					.title = QCoreApplication::translate("bpm", "Rename Collection"),
+					.title = QCoreApplication::translate("main_window", "Rename Collection"),
 					.text = collection,
 					.max_length = 64,
 					.validate = [this, collection](const QString& text) -> QString

@@ -75,6 +75,11 @@ namespace bpm
 		{
 			held = false;
 		}
+
+		for (auto& axis : m_axes)
+		{
+			axis = 0;
+		}
 	}
 
 	bool input::init()
@@ -304,6 +309,12 @@ namespace bpm
 		}
 	}
 
+	QPointF input::stick(bool right) const
+	{
+		const usz base = right ? 2 : 0;
+		return QPointF(std::clamp(m_axes[base].load() / 127.0, -1.0, 1.0), std::clamp(m_axes[base + 1].load() / 127.0, -1.0, 1.0));
+	}
+
 	void input::process(const Pad* pad)
 	{
 		const bool connected = pad && pad->is_connected();
@@ -324,6 +335,11 @@ namespace bpm
 				for (auto& held : m_held)
 				{
 					held = false;
+				}
+
+				for (auto& axis : m_axes)
+				{
+					axis = 0;
 				}
 			}
 		}
@@ -400,8 +416,10 @@ namespace bpm
 
 			switch (stick.m_offset)
 			{
-			case CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X: stick_dir(button::left, button::right); break;
-			case CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y: stick_dir(button::up, button::down); break;
+			case CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X: stick_dir(button::left, button::right); m_axes[0] = stick.m_value - 128; break;
+			case CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y: stick_dir(button::up, button::down); m_axes[1] = stick.m_value - 128; break;
+			case CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_X: m_axes[2] = stick.m_value - 128; break;
+			case CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_Y: m_axes[3] = stick.m_value - 128; break;
 			default: break;
 			}
 		}

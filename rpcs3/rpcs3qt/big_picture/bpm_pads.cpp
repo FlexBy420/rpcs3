@@ -941,8 +941,8 @@ namespace bpm
 				const int rx = live ? m_live_values[4] : 0;
 				const int ry = live ? m_live_values[5] : 0;
 
-				stick(top_left.x(), QCoreApplication::translate("bpm", "Left Stick"), lx, ly, cfg.lstickdeadzone, cfg.lstick_anti_deadzone, cfg.lpadsquircling, cfg.lstickmultiplier);
-				stick(top_left.x() + width - size, QCoreApplication::translate("bpm", "Right Stick"), rx, ry, cfg.rstickdeadzone, cfg.rstick_anti_deadzone, cfg.rpadsquircling, cfg.rstickmultiplier);
+				stick(top_left.x(), QCoreApplication::translate("pad_settings_dialog", "Left Stick"), lx, ly, cfg.lstickdeadzone, cfg.lstick_anti_deadzone, cfg.lpadsquircling, cfg.lstickmultiplier);
+				stick(top_left.x() + width - size, QCoreApplication::translate("pad_settings_dialog", "Right Stick"), rx, ry, cfg.rstickdeadzone, cfg.rstick_anti_deadzone, cfg.rpadsquircling, cfg.rstickmultiplier);
 
 				// Legend
 				const QFont legend_font = make_font(16);
@@ -1152,7 +1152,7 @@ namespace bpm
 					item.value = [this]()
 					{
 						const std::string device = player().device.to_string();
-						return device.empty() ? QCoreApplication::translate("bpm", "No Device Detected") : QString::fromStdString(device);
+						return device.empty() ? QCoreApplication::translate("pad_settings_dialog", "No Device Detected") : QString::fromStdString(device);
 					};
 					item.change = [this](int dir)
 					{

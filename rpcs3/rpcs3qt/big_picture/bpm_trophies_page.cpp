@@ -464,7 +464,7 @@ namespace bpm
 
 			if (g_cfg_rpcn.get_npid().empty() || g_cfg_rpcn.get_password().empty())
 			{
-				win.show_message(QCoreApplication::translate("bpm", "Account Not Configured"), QCoreApplication::translate("bpm", "Please configure your RPCN account before %0.").arg(what), true);
+				win.show_message(QCoreApplication::translate("rpcn_account_edit_dialog", "Account Not Configured"), QCoreApplication::translate("bpm", "Please configure your RPCN account before %0.").arg(what), true);
 				return false;
 			}
 
@@ -475,7 +475,7 @@ namespace bpm
 		{
 			if (const auto result = rpcn->wait_for_connection(); result != rpcn::rpcn_state::failure_no_failure)
 			{
-				return QCoreApplication::translate("bpm", "Failed to connect to RPCN server:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
+				return QCoreApplication::translate("trophy_manager_dialog", "Failed to connect to RPCN server:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
 			}
 
 			if (const auto result = rpcn->wait_for_authentified(); result != rpcn::rpcn_state::failure_no_failure)
@@ -574,19 +574,19 @@ namespace bpm
 		{
 			if (s_in_progress)
 			{
-				win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "A trophy synchronization is already in progress."));
+				win.show_message(QCoreApplication::translate("trophy_manager_dialog", "RPCN Trophy Synchronization"), QCoreApplication::translate("trophy_manager_dialog", "A trophy synchronization is already in progress."));
 				return;
 			}
 
 			if (const qint64 remaining = cooldown_remaining_ms(all))
 			{
-				win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "Please wait %0 second(s) before synchronizing trophies again.").arg((remaining + 999) / 1000));
+				win.show_message(QCoreApplication::translate("trophy_manager_dialog", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "Please wait %0 second(s) before synchronizing trophies again.").arg((remaining + 999) / 1000));
 				return;
 			}
 
 			if (games.empty())
 			{
-				win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "There are no local trophy sets to synchronize."));
+				win.show_message(QCoreApplication::translate("trophy_manager_dialog", "RPCN Trophy Synchronization"), QCoreApplication::translate("trophy_manager_dialog", "There are no local trophy sets to synchronize."));
 				return;
 			}
 
@@ -637,7 +637,7 @@ namespace bpm
 
 				if (!result.error.isEmpty())
 				{
-					win.show_message(QCoreApplication::translate("bpm", "Error Connecting to RPCN!"), result.error, true);
+					win.show_message(QCoreApplication::translate("trophy_manager_dialog", "Error Connecting to RPCN!"), result.error, true);
 					return;
 				}
 
@@ -649,9 +649,9 @@ namespace bpm
 				if (count == 1)
 				{
 					if (result.failures.isEmpty())
-						win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "Trophies for %0 have been successfully synchronized with RPCN.").arg(single_name));
+						win.show_message(QCoreApplication::translate("trophy_manager_dialog", "RPCN Trophy Synchronization"), QCoreApplication::translate("bpm", "Trophies for %0 have been successfully synchronized with RPCN.").arg(single_name));
 					else
-						win.show_message(QCoreApplication::translate("bpm", "Trophy Synchronization Failed"), result.failures.front(), true);
+						win.show_message(QCoreApplication::translate("trophy_manager_dialog", "Trophy Synchronization Failed"), result.failures.front(), true);
 					return;
 				}
 
@@ -668,7 +668,7 @@ namespace bpm
 					}
 				}
 
-				win.show_message(QCoreApplication::translate("bpm", "RPCN Trophy Synchronization"), summary, !result.failures.isEmpty());
+				win.show_message(QCoreApplication::translate("trophy_manager_dialog", "RPCN Trophy Synchronization"), summary, !result.failures.isEmpty());
 			});
 		}
 
@@ -686,7 +686,7 @@ namespace bpm
 				? QCoreApplication::translate("bpm", "Are you sure you want to delete all trophies synchronized to RPCN for account \"%0\"?").arg(QString::fromStdString(g_cfg_rpcn.get_npid()))
 				: QCoreApplication::translate("bpm", "Are you sure you want to delete the trophies synchronized to RPCN for:\n%0\n\nCommunication ID: %1").arg(name, QString::fromStdString(communication_id));
 
-			win.ask(QCoreApplication::translate("bpm", "Delete Online Trophies"), question + "\n\n" + note, QCoreApplication::translate("bpm", "Delete"), [&win, communication_id = std::move(communication_id), name = std::move(name), delete_all]()
+			win.ask(QCoreApplication::translate("trophy_manager_dialog", "Delete Online Trophies"), question + "\n\n" + note, QCoreApplication::translate("bpm", "Delete"), [&win, communication_id = std::move(communication_id), name = std::move(name), delete_all]()
 			{
 				win.run_async<QString>(QCoreApplication::translate("bpm", "Deleting trophies from RPCN..."), [communication_id]()
 				{
@@ -700,21 +700,21 @@ namespace bpm
 					switch (rpcn->delete_trophies(communication_id))
 					{
 					case rpcn::ErrorType::NoError: return QString();
-					case rpcn::ErrorType::InvalidInput: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("bpm", "The communication ID is invalid."));
-					case rpcn::ErrorType::DbFail: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("bpm", "A database related error happened on the server."));
-					default: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("bpm", "An unknown error occurred."));
+					case rpcn::ErrorType::InvalidInput: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("trophy_manager_dialog", "The communication ID is invalid."));
+					case rpcn::ErrorType::DbFail: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("trophy_manager_dialog", "A database related error happened on the server."));
+					default: return QCoreApplication::translate("bpm", "Failed to delete RPCN trophies:\n%0").arg(QCoreApplication::translate("rpcn_confirm_delete_dialog", "An unknown error occurred."));
 					}
 				},
 				[&win, communication_id, name, delete_all](QString error)
 				{
 					if (!error.isEmpty())
 					{
-						win.show_message(QCoreApplication::translate("bpm", "Trophy Deletion Failed"), error, true);
+						win.show_message(QCoreApplication::translate("trophy_manager_dialog", "Trophy Deletion Failed"), error, true);
 						return;
 					}
 
-					win.show_message(QCoreApplication::translate("bpm", "RPCN Trophies Deleted"), delete_all
-						? QCoreApplication::translate("bpm", "All trophies synchronized to RPCN have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
+					win.show_message(QCoreApplication::translate("trophy_manager_dialog", "RPCN Trophies Deleted"), delete_all
+						? QCoreApplication::translate("trophy_manager_dialog", "All trophies synchronized to RPCN have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
 						: QCoreApplication::translate("bpm", "The RPCN trophies for %0 (%1) have been successfully deleted.\n\nYour local RPCS3 trophy data was not changed and can be synchronized again later.")
 							.arg(name, QString::fromStdString(communication_id)));
 				});
@@ -742,7 +742,7 @@ namespace bpm
 			if (all_games)
 			{
 				list_item item;
-				item.label = QCoreApplication::translate("bpm", "Sync All to RPCN");
+				item.label = QCoreApplication::translate("trophy_manager_dialog", "Sync All to RPCN");
 				item.description = QCoreApplication::translate("bpm", "Synchronizes the trophies of every game with RPCN. Can be used once every 5 minutes.");
 				item.value = []() { return blocked_reason(true); };
 				item.enabled = []() { return blocked_reason(true).isEmpty(); };
@@ -1372,7 +1372,7 @@ namespace bpm
 			if (m_game->has_groups && (i == 0 || group != trophies[m_order[i - 1]].group))
 			{
 				section_header header;
-				header.name = group.isEmpty() ? QCoreApplication::translate("bpm", "Base Game") : group;
+				header.name = group.isEmpty() ? QCoreApplication::translate("trophy_manager_dialog", "Base Game") : group;
 
 				if (const auto it = m_group_icons.find(trophies[m_order[i]].group_icon_path); it != m_group_icons.cend())
 				{
@@ -1473,13 +1473,13 @@ namespace bpm
 				items.push_back(std::move(item));
 			};
 
-			filter(QCoreApplication::translate("bpm", "Show Not Earned Trophies"), m_show_locked, gui::tr_show_locked);
-			filter(QCoreApplication::translate("bpm", "Show Earned Trophies"), m_show_unlocked, gui::tr_show_unlocked);
-			filter(QCoreApplication::translate("bpm", "Show Hidden Trophies"), m_show_hidden, gui::tr_show_hidden);
-			filter(QCoreApplication::translate("bpm", "Show Bronze Trophies"), m_show_grade[3], gui::tr_show_bronze);
-			filter(QCoreApplication::translate("bpm", "Show Silver Trophies"), m_show_grade[2], gui::tr_show_silver);
-			filter(QCoreApplication::translate("bpm", "Show Gold Trophies"), m_show_grade[1], gui::tr_show_gold);
-			filter(QCoreApplication::translate("bpm", "Show Platinum Trophies"), m_show_grade[0], gui::tr_show_platinum);
+			filter(QCoreApplication::translate("trophy_manager_dialog", "Show Not Earned Trophies"), m_show_locked, gui::tr_show_locked);
+			filter(QCoreApplication::translate("trophy_manager_dialog", "Show Earned Trophies"), m_show_unlocked, gui::tr_show_unlocked);
+			filter(QCoreApplication::translate("trophy_manager_dialog", "Show Hidden Trophies"), m_show_hidden, gui::tr_show_hidden);
+			filter(QCoreApplication::translate("trophy_manager_dialog", "Show Bronze Trophies"), m_show_grade[3], gui::tr_show_bronze);
+			filter(QCoreApplication::translate("trophy_manager_dialog", "Show Silver Trophies"), m_show_grade[2], gui::tr_show_silver);
+			filter(QCoreApplication::translate("trophy_manager_dialog", "Show Gold Trophies"), m_show_grade[1], gui::tr_show_gold);
+			filter(QCoreApplication::translate("trophy_manager_dialog", "Show Platinum Trophies"), m_show_grade[0], gui::tr_show_platinum);
 
 			items.push_back({ .label = QCoreApplication::translate("bpm", "Display"), .is_header = true });
 

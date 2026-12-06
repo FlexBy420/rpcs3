@@ -301,8 +301,14 @@ namespace bpm
 		w = std::min(w, size.width() - 200);
 
 		const qreal item_h = 62.0;
+		const qreal separator_h = 18.0;
 		const int visible = std::min(static_cast<int>(m_choices.size()), 10);
-		const qreal h = 90 + visible * item_h + 20;
+		const auto separators_before = [this](int index)
+		{
+			return static_cast<qreal>(std::count_if(m_separators.cbegin(), m_separators.cend(), [index](int after) { return after < index; }));
+		};
+		const qreal separators_h = separators_before(visible) * separator_h;
+		const qreal h = 90 + visible * item_h + separators_h + 20;
 		const QRectF box((size.width() - w) / 2, (size.height() - h) / 2 - 20, w, h);
 
 		p.setPen(QPen(QColor(0x68, 0x6D, 0xE0, 90), 1.0));
@@ -317,14 +323,19 @@ namespace bpm
 		const qreal target = std::clamp(static_cast<qreal>(m_selected) - visible / 2, 0.0, std::max(0.0, static_cast<qreal>(m_choices.size() - visible)));
 		m_scroll = approach(m_scroll, target, 1.0 / 60.0, 18.0);
 
-		const QRectF list(box.left() + 14, box.top() + 86, w - 28, visible * item_h);
+		const QRectF list(box.left() + 14, box.top() + 86, w - 28, visible * item_h + separators_h);
 		p.save();
 		p.setClipRect(list);
 
 		for (int i = 0; i < static_cast<int>(m_choices.size()); i++)
 		{
-			const qreal y = list.top() + (i - m_scroll) * item_h;
+			const qreal y = list.top() + (i - m_scroll) * item_h + (separators_before(i) - separators_before(static_cast<int>(m_scroll))) * separator_h;
 			if (y + item_h < list.top() || y > list.bottom()) continue;
+
+			if (std::find(m_separators.cbegin(), m_separators.cend(), i) != m_separators.cend())
+			{
+				p.fillRect(QRectF(list.left() + 20, y + item_h + separator_h / 2 - 0.5, list.width() - 40, 1), QColor(255, 255, 255, 45));
+			}
 
 			const QRectF row(list.left(), y + 3, list.width(), item_h - 6);
 

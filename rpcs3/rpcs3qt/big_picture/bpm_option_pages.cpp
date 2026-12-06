@@ -1213,6 +1213,68 @@ namespace bpm
 			items.push_back(toggle(settings::download_covers, QCoreApplication::translate("bpm", "Download covers automatically"),
 				QCoreApplication::translate("bpm", "Downloads the cover of a disc game from the RPCS3 wiki the first time it's shown with covers or 3D covers. Every cover is only downloaded once.\n\nDigital games have no covers. Covers you added yourself are never replaced.")));
 
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Game Details"), .is_header = true });
+
+			const auto tag_name = [](detail_tag tag) -> QString
+			{
+				switch (tag)
+				{
+				case detail_tag::compatibility: return QCoreApplication::translate("game_list_frame", "Compatibility");
+				case detail_tag::update: return QCoreApplication::translate("bpm", "Available update");
+				case detail_tag::region: return QCoreApplication::translate("bpm", "Region");
+				case detail_tag::move: return QCoreApplication::translate("game_list_frame", "PlayStation Move");
+				case detail_tag::serial: return QCoreApplication::translate("game_list_frame", "Serial");
+				case detail_tag::version: return QCoreApplication::translate("game_list_frame", "Version");
+				case detail_tag::category: return QCoreApplication::translate("game_list_frame", "Category");
+				case detail_tag::iso: return QStringLiteral("ISO");
+				case detail_tag::custom_config: return QCoreApplication::translate("bpm", "Custom configuration");
+				case detail_tag::custom_pad_config: return QCoreApplication::translate("bpm", "Custom gamepad configuration");
+				case detail_tag::collections: return QCoreApplication::translate("bpm", "Collections");
+				case detail_tag::count: break;
+				}
+				return {};
+			};
+
+			for (int i = 0; i < static_cast<int>(detail_tag::count); i++)
+			{
+				const QString key = detail_tag_key(static_cast<detail_tag>(i));
+
+				list_item item;
+				item.label = tag_name(static_cast<detail_tag>(i));
+				item.description = QCoreApplication::translate("bpm", "Shows this tag below the title on the details page of a game.");
+				item.checked = [settings, key]() { return !settings->GetValue(settings::details_hidden_tags).toStringList().contains(key); };
+				item.change = [&win, settings, key](int)
+				{
+					QStringList hidden = settings->GetValue(settings::details_hidden_tags).toStringList();
+					if (!hidden.removeAll(key)) hidden << key;
+					settings->SetValue(settings::details_hidden_tags, hidden);
+					win.apply_settings();
+				};
+				items.push_back(std::move(item));
+			}
+
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Screenshots"), .is_header = true });
+
+			{
+				const auto names = []()
+				{
+					return std::vector<QString>{ QCoreApplication::translate("bpm", "Right stick"), QCoreApplication::translate("bpm", "Left stick"), QCoreApplication::translate("bpm", "L2 / R2") };
+				};
+				const auto current = [settings]() { return std::clamp(settings->GetValue(settings::screenshot_zoom).toInt(), 0, static_cast<int>(screenshot_zoom_input::count) - 1); };
+
+				list_item item;
+				item.label = QCoreApplication::translate("bpm", "Zoom control");
+				item.description = QCoreApplication::translate("bpm", "Zooms into a screenshot in the screenshot viewer. With a stick, push it up to zoom in and down to zoom out, and press it to reset the zoom. The other stick moves the zoomed picture.\n\nThe + and - keys zoom on a keyboard.");
+				item.value = [names, current]() { return names()[current()]; };
+				item.change = [&win, settings, current](int dir)
+				{
+					settings->SetValue(settings::screenshot_zoom, wrap(current() + dir, static_cast<int>(screenshot_zoom_input::count)));
+					win.apply_settings();
+				};
+				make_dropdown(item, names, current);
+				items.push_back(std::move(item));
+			}
+
 			items.push_back({ .label = QCoreApplication::translate("bpm", "Interface"), .is_header = true });
 
 			{
@@ -1489,7 +1551,7 @@ namespace bpm
 		QObject::connect(dl, &downloader::signal_download_error, &win, [&win, dl](const QString& /*error*/)
 		{
 			dl->deleteLater();
-			win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("bpm", "An error occurred during the download process.\nCheck the log for more information."), true);
+			win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("patch_manager_dialog", "An error occurred during the download process.\nCheck the log for more information."), true);
 		});
 
 		QObject::connect(dl, &downloader::signal_download_canceled, &win, [dl]()
@@ -1506,7 +1568,7 @@ namespace bpm
 
 			if (return_code == 1)
 			{
-				win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("bpm", "Your patch file is already up to date."));
+				win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), QCoreApplication::translate("patch_manager_dialog", "Your patch file is already up to date."));
 				return;
 			}
 
@@ -1516,18 +1578,18 @@ namespace bpm
 				|| json["sha256"].toString().toStdString() != sha256_get_hash(content.c_str(), content.size(), true))
 			{
 				gui_log.error("Big Picture Mode: invalid patch download (return code %d)", return_code);
-				win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), return_code == -1 ? QCoreApplication::translate("bpm", "No patches were found for this version of RPCS3.") : QCoreApplication::translate("bpm", "An error occurred during the download process.\nCheck the log for more information."), true);
+				win.show_message(QCoreApplication::translate("bpm", "Patch Downloader"), return_code == -1 ? QCoreApplication::translate("bpm", "No patches were found for this version of RPCS3.") : QCoreApplication::translate("patch_manager_dialog", "An error occurred during the download process.\nCheck the log for more information."), true);
 				return;
 			}
 
-			win.ask(QCoreApplication::translate("bpm", "Update Patches?"), QCoreApplication::translate("bpm", "New patches are available.\n\nDo you want to update?"), QCoreApplication::translate("bpm", "Update"), [&win, content]()
+			win.ask(QCoreApplication::translate("bpm", "Update Patches?"), QCoreApplication::translate("patch_manager_dialog", "New patches are available.\n\nDo you want to update?"), QCoreApplication::translate("bpm", "Update"), [&win, content]()
 			{
 				patch_engine::patch_map patches;
 				std::stringstream log_message;
 
 				if (!patch_engine::load(patches, "From Download", content, true, &log_message))
 				{
-					win.show_message(QCoreApplication::translate("bpm", "Validation Failed"), QCoreApplication::translate("bpm", "Errors were found in the downloaded patch file.\n\nLog:\n%0").arg(QString::fromStdString(log_message.str())), true);
+					win.show_message(QCoreApplication::translate("patch_creator_dialog", "Validation Failed"), QCoreApplication::translate("patch_manager_dialog", "Errors were found in the downloaded patch file.\n\nLog:\n%0").arg(QString::fromStdString(log_message.str())), true);
 					return;
 				}
 
@@ -1553,7 +1615,7 @@ namespace bpm
 			});
 		});
 
-		dl->start(url, true, true, true, QCoreApplication::translate("bpm", "Downloading latest patches"));
+		dl->start(url, true, true, true, QCoreApplication::translate("patch_manager_dialog", "Downloading latest patches"));
 	}
 
 	static std::vector<list_item> build_download_items(window& win)
@@ -1615,7 +1677,7 @@ namespace bpm
 
 		{
 			list_item item;
-			item.label = QCoreApplication::translate("bpm", "Download latest patches");
+			item.label = QCoreApplication::translate("patch_manager_dialog", "Download latest patches");
 			item.description = QCoreApplication::translate("bpm", "Updates the patch file (patch.yml) like the patch manager does.");
 			item.activate = [&win]() { download_patches(win); };
 			items.push_back(std::move(item));
@@ -1999,7 +2061,7 @@ namespace bpm
 
 				if (!fs::get_path_if_dir(rpcs3::utils::get_savestates_dir(serial)).empty())
 				{
-					items.push_back(remove_item(QCoreApplication::translate("bpm", "Remove savestates"), QCoreApplication::translate("bpm", "Remove all savestates of %0?"), [&win, actions, serial]()
+					items.push_back(remove_item(QCoreApplication::translate("game_list_actions", "Remove savestates"), QCoreApplication::translate("bpm", "Remove all savestates of %0?"), [&win, actions, serial]()
 					{
 						actions->SetContentList(game_list_actions::content_type::SAVESTATES, {});
 						actions->RemoveContentList(serial, false);
@@ -2060,7 +2122,7 @@ namespace bpm
 				item.label = QCoreApplication::translate("bpm", "Reset time played");
 				item.activate = [&win, game, qserial]()
 				{
-					win.ask(QCoreApplication::translate("bpm", "Confirm Reset"), QCoreApplication::translate("bpm", "Reset time played?\n\n%0 [%1]").arg(game->title).arg(qserial), QCoreApplication::translate("bpm", "Reset"), [&win, qserial]()
+					win.ask(QCoreApplication::translate("basic_mouse_settings_dialog", "Confirm Reset"), QCoreApplication::translate("bpm", "Reset time played?\n\n%0 [%1]").arg(game->title).arg(qserial), QCoreApplication::translate("bpm", "Reset"), [&win, qserial]()
 					{
 						win.get_persistent_settings()->SetPlaytime(qserial, 0, false);
 						win.get_persistent_settings()->SetLastPlayed(qserial, 0, true);
@@ -2191,7 +2253,7 @@ namespace bpm
 
 		QString patch_title_name(const std::string& title)
 		{
-			return title == patch_key::all ? QCoreApplication::translate("bpm", "All Titles") : QString::fromStdString(title);
+			return title == patch_key::all ? QCoreApplication::translate("main_window", "All Titles") : QString::fromStdString(title);
 		}
 
 		QString patch_serial_name(const std::string& serial, const std::string& version)
@@ -2213,18 +2275,33 @@ namespace bpm
 		enum class patch_grouping
 		{
 			by_title,
-			by_serial,
+			none,
 		};
+
+		bool patch_serial_less(const std::string& serial_a, const std::string& version_a, const std::string& serial_b, const std::string& version_b)
+		{
+			const bool a_all = serial_a == patch_key::all, b_all = serial_b == patch_key::all;
+			if (a_all != b_all) return a_all;
+			if (serial_a != serial_b) return serial_a < serial_b;
+			const bool av_all = version_a == patch_key::all, bv_all = version_b == patch_key::all;
+			if (av_all != bv_all) return av_all;
+			return version_a < version_b;
+		}
+
+		QString patch_count_text(u32 count, u32 enabled)
+		{
+			return enabled ? QCoreApplication::translate("bpm", "%0 of %1 enabled").arg(enabled).arg(count) : QCoreApplication::translate("bpm", "%0 patches").arg(count);
+		}
+
+		QString format_number(const patch_engine::patch_config_value& v, f64 value)
+		{
+			return v.type == patch_configurable_type::long_range || v.type == patch_configurable_type::long_enum ? QString::number(static_cast<s64>(value)) : QString::number(value, 'g', 6);
+		}
 
 		std::unique_ptr<page> make_patch_list_page(window& win, const QString& subtitle, const game_ptr& game, std::shared_ptr<patch_engine::patch_map> map, std::vector<patch_ref> found, patch_grouping grouping)
 		{
 			auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "Patches"), subtitle, game);
 			page->set_empty_text(QT_TRANSLATE_NOOP("bpm", "There are no patches for this game and version.\nYou can download the latest patches in the Patch Manager of the regular RPCS3 window."));
-
-			const auto section_key = [grouping](const patch_ref& ref)
-			{
-				return grouping == patch_grouping::by_title ? ref.title : ref.serial + '\n' + ref.version;
-			};
 
 			std::sort(found.begin(), found.end(), [&](const patch_ref& a, const patch_ref& b)
 			{
@@ -2234,16 +2311,6 @@ namespace bpm
 					const bool a_all = a.title == patch_key::all, b_all = b.title == patch_key::all;
 					if (a_all != b_all) return b_all;
 					if (a.title != b.title) return patch_title_less(a.title, b.title);
-				}
-				else
-				{
-					// "All" first
-					const bool a_all = a.serial == patch_key::all, b_all = b.serial == patch_key::all;
-					if (a_all != b_all) return a_all;
-					if (a.serial != b.serial) return a.serial < b.serial;
-					const bool av_all = a.version == patch_key::all, bv_all = b.version == patch_key::all;
-					if (av_all != bv_all) return av_all;
-					if (a.version != b.version) return a.version < b.version;
 				}
 
 				if (a.description != b.description) return QString::fromStdString(a.description).compare(QString::fromStdString(b.description), Qt::CaseInsensitive) < 0;
@@ -2261,16 +2328,21 @@ namespace bpm
 			std::string current_section;
 			bool first = true;
 
+			if (game && !refs->empty() && std::all_of(refs->cbegin(), refs->cend(), [](const patch_ref& ref) { return ref.title == patch_key::all; }))
+			{
+				items.push_back({ .label = QCoreApplication::translate("bpm", "There are no patches for this game and version."), .is_header = true });
+			}
+
 			for (usz i = 0; i < refs->size(); i++)
 			{
 				const patch_ref& ref = (*refs)[i];
 				const patch_engine::patch_info& info = (*map)[ref.hash].patch_info_map[ref.description];
 
-				if (const std::string key = section_key(ref); first || key != current_section)
+				if (grouping == patch_grouping::by_title && (first || ref.title != current_section))
 				{
 					first = false;
-					current_section = key;
-					items.push_back({ .label = grouping == patch_grouping::by_title ? patch_title_name(ref.title) : patch_serial_name(ref.serial, ref.version), .is_header = true });
+					current_section = ref.title;
+					items.push_back({ .label = patch_title_name(ref.title), .is_header = true });
 				}
 
 				list_item item;
@@ -2278,6 +2350,7 @@ namespace bpm
 
 				QStringList description;
 				if (grouping == patch_grouping::by_title) description << patch_serial_name(ref.serial, ref.version);
+				if (!info.default_config_values.empty()) description << QCoreApplication::translate("bpm", "%n option(s) below", nullptr, static_cast<int>(info.default_config_values.size()));
 				if (!info.author.empty()) description << QCoreApplication::translate("bpm", "Author: %0").arg(QString::fromStdString(info.author));
 				if (!info.patch_version.empty()) description << QCoreApplication::translate("bpm", "Patch version: %0").arg(QString::fromStdString(info.patch_version));
 				if (!ref.group.empty()) description << QCoreApplication::translate("bpm", "Group: %0 (only one patch of a group can be enabled)").arg(QString::fromStdString(ref.group));
@@ -2343,20 +2416,28 @@ namespace bpm
 							}
 							break;
 						case patch_configurable_type::long_range:
-							return QString::number(static_cast<s64>(v.value));
 						case patch_configurable_type::double_range:
 							break;
 						}
 
-						return QString::number(v.value, 'g', 6);
+						return format_number(v, v.value);
 					};
 
-					list_item value_item;
-					value_item.label = QStringLiteral("      ") + QString::fromStdString(key);
-					value_item.description = QCoreApplication::translate("bpm", "A configurable value of \"%0\". It is used when the patch is enabled.").arg(QString::fromStdString(ref.description));
-					value_item.value = [config_ref, format]() { return format(config_ref()); };
-
 					const bool is_enum = default_value.type == patch_configurable_type::double_enum || default_value.type == patch_configurable_type::long_enum;
+
+					QStringList value_description;
+					if (!is_enum && default_value.max > default_value.min)
+					{
+						value_description << QCoreApplication::translate("bpm", "Range: %0 to %1").arg(format_number(default_value, default_value.min), format_number(default_value, default_value.max));
+					}
+					value_description << QCoreApplication::translate("bpm", "Default: %0").arg(format(default_value));
+					value_description << QCoreApplication::translate("bpm", "Option of \"%0\". It is only used while the patch is enabled.").arg(QString::fromStdString(ref.description));
+
+					list_item value_item;
+					value_item.label = QString::fromStdString(key);
+					value_item.indent = 1;
+					value_item.description = value_description.join('\n');
+					value_item.value = [config_ref, format]() { return format(config_ref()); };
 
 					if (is_enum && !default_value.allowed_values.empty())
 					{
@@ -2431,6 +2512,92 @@ namespace bpm
 			return page;
 		}
 
+		std::unique_ptr<page> make_patch_versions_page(window& win, std::shared_ptr<patch_engine::patch_map> map, const std::string& title)
+		{
+			auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "Patches"), patch_title_name(title));
+			page->set_empty_text(QT_TRANSLATE_NOOP("bpm", "There are no patches."));
+
+			page->set_builder([&win, map, title]()
+			{
+				std::map<std::pair<std::string, std::string>, std::pair<u32, u32>> counts;
+
+				for (const auto& [hash, container] : *map)
+				{
+					for (const auto& [description, info] : container.patch_info_map)
+					{
+						if (const auto it = info.titles.find(title); it != info.titles.cend())
+						{
+							for (const auto& [serial, versions] : it->second)
+							{
+								for (const auto& [version, config] : versions)
+								{
+									auto& [count, enabled] = counts[{ serial, version }];
+									count++;
+									if (config.enabled) enabled++;
+								}
+							}
+						}
+					}
+				}
+
+				std::vector<std::pair<std::string, std::string>> keys;
+				keys.reserve(counts.size());
+				for (const auto& [key, c] : counts) keys.push_back(key);
+				std::sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return patch_serial_less(a.first, a.second, b.first, b.second); });
+
+				const auto in_library = [&win](const std::string& serial, const std::string& version)
+				{
+					for (const game_ptr& game : win.library().all())
+					{
+						if (game->info->serial == serial && (version == patch_key::all || game->info->app_ver == version))
+						{
+							return true;
+						}
+					}
+					return false;
+				};
+
+				std::vector<list_item> items;
+
+				for (const auto& [serial, version] : keys)
+				{
+					const auto [count, enabled] = counts[{ serial, version }];
+
+					list_item item;
+					item.label = patch_serial_name(serial, version);
+					item.tag = serial != patch_key::all && in_library(serial, version) ? QCoreApplication::translate("bpm", "In library") : QString();
+					item.value = [count, enabled]() { return patch_count_text(count, enabled); };
+					item.opens_page = true;
+					item.activate = [&win, map, title, serial, version]()
+					{
+						std::vector<patch_ref> found;
+
+						for (const auto& [hash, container] : *map)
+						{
+							for (const auto& [description, info] : container.patch_info_map)
+							{
+								const auto title_it = info.titles.find(title);
+								if (title_it == info.titles.cend()) continue;
+								const auto serial_it = title_it->second.find(serial);
+								if (serial_it == title_it->second.cend()) continue;
+								if (serial_it->second.contains(version))
+								{
+									found.push_back({ hash, description, title, serial, version, info.patch_group });
+								}
+							}
+						}
+
+						win.push_page(make_patch_list_page(win, patch_title_name(title) + QStringLiteral("  |  ") + patch_serial_name(serial, version), nullptr, map, std::move(found), patch_grouping::none));
+					};
+					items.push_back(std::move(item));
+				}
+
+				return items;
+			});
+
+			return page;
+		}
+
 		std::unique_ptr<page> make_patch_titles_page(window& win)
 		{
 			auto page = std::make_unique<list_page>(win, QT_TRANSLATE_NOOP("bpm", "Game Patches"), QT_TRANSLATE_NOOP("bpm", "All patches"));
@@ -2491,27 +2658,9 @@ namespace bpm
 					list_item item;
 					item.label = patch_title_name(title);
 					item.description = is_all ? QCoreApplication::translate("bpm", "Patches that can be applied to any game.") : QString();
-					item.value = [count, enabled]() { return enabled ? QCoreApplication::translate("bpm", "%0 of %1 enabled").arg(enabled).arg(count) : QCoreApplication::translate("bpm", "%0 patches").arg(count); };
+					item.value = [count, enabled]() { return patch_count_text(count, enabled); };
 					item.opens_page = true;
-					item.activate = [&win, map, title]()
-					{
-						std::vector<patch_ref> found;
-
-						for (const auto& [hash, container] : *map)
-						{
-							for (const auto& [description, info] : container.patch_info_map)
-							{
-								if (const auto it = info.titles.find(title); it != info.titles.cend())
-								{
-									for (const auto& serial_entry : it->second)
-										for (const auto& version_entry : serial_entry.second)
-											found.push_back({ hash, description, title, serial_entry.first, version_entry.first, info.patch_group });
-								}
-							}
-						}
-
-						win.push_page(make_patch_list_page(win, patch_title_name(title), nullptr, map, std::move(found), patch_grouping::by_serial));
-					};
+					item.activate = [&win, map, title]() { win.push_page(make_patch_versions_page(win, map, title)); };
 					items.push_back(std::move(item));
 				}
 

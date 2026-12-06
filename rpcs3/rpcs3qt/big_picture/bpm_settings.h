@@ -19,6 +19,50 @@ namespace bpm
 		count
 	};
 
+	enum class screenshot_zoom_input
+	{
+		right_stick = 0,
+		left_stick = 1,
+		triggers = 2,
+		count
+	};
+
+	enum class detail_tag
+	{
+		compatibility,
+		update,
+		region,
+		move,
+		serial,
+		version,
+		category,
+		iso,
+		custom_config,
+		custom_pad_config,
+		collections,
+		count
+	};
+
+	inline QString detail_tag_key(detail_tag tag)
+	{
+		switch (tag)
+		{
+		case detail_tag::compatibility: return QStringLiteral("compatibility");
+		case detail_tag::update: return QStringLiteral("update");
+		case detail_tag::region: return QStringLiteral("region");
+		case detail_tag::move: return QStringLiteral("move");
+		case detail_tag::serial: return QStringLiteral("serial");
+		case detail_tag::version: return QStringLiteral("version");
+		case detail_tag::category: return QStringLiteral("category");
+		case detail_tag::iso: return QStringLiteral("iso");
+		case detail_tag::custom_config: return QStringLiteral("customConfig");
+		case detail_tag::custom_pad_config: return QStringLiteral("customPadConfig");
+		case detail_tag::collections: return QStringLiteral("collections");
+		case detail_tag::count: break;
+		}
+		return {};
+	}
+
 	namespace settings
 	{
 		inline const QString section = QStringLiteral("BigPicture");
@@ -37,11 +81,13 @@ namespace bpm
 		inline const gui_save library_sort   = gui_save(section, "librarySort",    0);
 		inline const gui_save library_layout = gui_save(section, "libraryLayout",  static_cast<int>(library_layout::grid));
 		inline const gui_save screenshots_sort = gui_save(section, "screenshotsSort", 0);
+		inline const gui_save screenshot_zoom = gui_save(section, "screenshotZoom", static_cast<int>(screenshot_zoom_input::right_stick));
 		inline const gui_save trophies_sort  = gui_save(section, "trophiesSort",   0);
 		inline const gui_save trophy_list_sort = gui_save(section, "trophyListSort", 0);
 		inline const gui_save trophy_list_descending = gui_save(section, "trophyListDescending", false);
 		inline const gui_save collections    = gui_save(section, "collections",    QString()); // JSON: { "name": ["SERIAL", ...] }
 		inline const gui_save download_covers = gui_save(section, "downloadCovers", true);
+		inline const gui_save details_hidden_tags = gui_save(section, "detailsHiddenTags", QStringList{ QStringLiteral("region") });
 
 		// Scale of the interface in percent
 		inline const gui_save ui_scale       = gui_save(section, "uiScale",        100);

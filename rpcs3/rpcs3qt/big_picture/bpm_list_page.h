@@ -26,6 +26,7 @@ namespace bpm
 		bool is_header = false;
 		bool is_danger = false;
 		bool opens_page = false;
+		int indent = 0;
 
 		std::function<std::vector<QString>()> choices;
 		std::function<int()> chosen;

@@ -48,6 +48,8 @@ namespace bpm
 		game_library& library() { return *m_library; }
 		game_list_frame* game_list() const { return m_game_list; }
 		std::shared_ptr<gui_settings> get_gui_settings() const { return m_gui_settings; }
+		QPointF stick(bool right) const;
+		bool is_button_held(button btn) const;
 		std::shared_ptr<emu_settings> get_emu_settings() const { return m_emu_settings; }
 		std::shared_ptr<persistent_settings> get_persistent_settings() const { return m_persistent_settings; }
 
@@ -193,6 +195,7 @@ namespace bpm
 		void show_game_window();
 		void hide_game_window();
 		void show_on_target_screen();
+		void update_cursor();
 
 		void remove_game_menu_pages();
 		void leave_game_menu();
@@ -335,6 +338,7 @@ namespace bpm
 
 		bool m_controller_connected = false;
 		bool m_language_change_pending = false;
+		bool m_cursor_hidden = false;
 		bool m_play_movies = true;
 		bool m_play_music = true;
 		bool m_media_fade_in = true;

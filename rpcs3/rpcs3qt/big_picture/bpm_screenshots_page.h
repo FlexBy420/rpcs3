@@ -38,6 +38,7 @@ namespace bpm
 		std::vector<hint> hints() const override;
 		qreal backdrop_dim() const override { return 0.6; }
 		bool at_top() const override { return m_shown.empty() || m_selected < m_columns; }
+		bool on_key(QKeyEvent* event) override;
 
 	private:
 		enum class sort_mode
@@ -55,6 +56,8 @@ namespace bpm
 		void request_thumbnail(const QString& path);
 		void open_game_filter();
 		void select(s64 index);
+		void toggle_mark();
+		void delete_screenshots();
 		QString game_name(const std::string& serial) const;
 
 		std::vector<screenshot_file> m_all;
@@ -62,6 +65,7 @@ namespace bpm
 		std::string m_filter;
 		sort_mode m_sort = sort_mode::newest;
 
+		std::set<QString> m_marked;
 		std::map<QString, QPixmap> m_thumbs;
 		std::set<QString> m_requested;
 		std::vector<QString> m_queue;

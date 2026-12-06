@@ -47,7 +47,7 @@ namespace bpm
 
 		if (const auto result = rpcn->wait_for_connection(); result != rpcn::rpcn_state::failure_no_failure)
 		{
-			error = QCoreApplication::translate("bpm", "Failed to connect to RPCN server:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
+			error = QCoreApplication::translate("trophy_manager_dialog", "Failed to connect to RPCN server:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
 			return nullptr;
 		}
 
@@ -55,7 +55,7 @@ namespace bpm
 		{
 			if (const auto result = rpcn->wait_for_authentified(); result != rpcn::rpcn_state::failure_no_failure)
 			{
-				error = QCoreApplication::translate("bpm", "Failed to authentify to RPCN:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
+				error = QCoreApplication::translate("rpcn_account_dialog", "Failed to authentify to RPCN:\n%0").arg(QString::fromStdString(rpcn::rpcn_state_to_string(result)));
 				return nullptr;
 			}
 		}
@@ -88,7 +88,7 @@ namespace bpm
 			.description = description,
 			.password = true,
 			.max_length = 128,
-			.validate = [](const QString& text) -> QString { return text.isEmpty() ? QCoreApplication::translate("bpm", "You need to enter a password!") : QString(); },
+			.validate = [](const QString& text) -> QString { return text.isEmpty() ? QCoreApplication::translate("rpcn_ask_password_dialog", "You need to enter a password!") : QString(); },
 			.accepted = [&win, title, done = std::move(done)](const QString& first)
 			{
 				win.ask_text({
@@ -96,7 +96,7 @@ namespace bpm
 					.description = QCoreApplication::translate("bpm", "Please enter the password again."),
 					.password = true,
 					.max_length = 128,
-					.validate = [first](const QString& text) -> QString { return text != first ? QCoreApplication::translate("bpm", "The two passwords you entered don't match!") : QString(); },
+					.validate = [first](const QString& text) -> QString { return text != first ? QCoreApplication::translate("rpcn_ask_password_dialog", "The two passwords you entered don't match!") : QString(); },
 					.accepted = [done](const QString& text) { done(derive_password(text.toStdString())); },
 				});
 			},
@@ -112,7 +112,7 @@ namespace bpm
 			.max_length = 16,
 			.validate = [](const QString& text) -> QString
 			{
-				return validate_rpcn_username(text.toStdString()) ? QString() : QCoreApplication::translate("bpm", "Username must be between 3 and 16 characters and can only contain '-', '_' or alphanumeric characters.");
+				return validate_rpcn_username(text.toStdString()) ? QString() : QCoreApplication::translate("rpcn_account_edit_dialog", "Username must be between 3 and 16 characters and can only contain '-', '_' or alphanumeric characters.");
 			},
 			.accepted = [done = std::move(done)](const QString& text) { done(text.toStdString()); },
 		});
@@ -131,7 +131,7 @@ namespace bpm
 					.title = title,
 					.description = QCoreApplication::translate("bpm", "Please enter the email address again."),
 					.max_length = 256,
-					.validate = [first](const QString& text) -> QString { return text != first ? QCoreApplication::translate("bpm", "The two emails you entered don't match!") : QString(); },
+					.validate = [first](const QString& text) -> QString { return text != first ? QCoreApplication::translate("rpcn_ask_email_dialog", "The two emails you entered don't match!") : QString(); },
 					.accepted = [done](const QString& text) { done(text.toStdString()); },
 				});
 			},
@@ -147,7 +147,7 @@ namespace bpm
 			.validate = [allow_empty](const QString& text) -> QString
 			{
 				if (text.isEmpty() && allow_empty) return {};
-				return validate_token(text.toUpper().toStdString()) ? QString() : QCoreApplication::translate("bpm", "The token you have received should be 16 characters long and contain only 0-9 A-F.");
+				return validate_token(text.toUpper().toStdString()) ? QString() : QCoreApplication::translate("rpcn_account_edit_dialog", "The token you have received should be 16 characters long and contain only 0-9 A-F.");
 			},
 			.accepted = [done = std::move(done)](const QString& text) { done(text.toUpper().toStdString()); },
 		});
@@ -155,15 +155,15 @@ namespace bpm
 
 	static void create_account(window& win)
 	{
-		ask_username(win, QCoreApplication::translate("bpm", "RPCN: Account Creation"), QCoreApplication::translate("bpm", "Please enter your username.\n\nNote that these restrictions apply:\n- Username must be between 3 and 16 characters\n- Username can only contain a-z A-Z 0-9 '-' '_'\n- Username is case sensitive"), {},
+		ask_username(win, QCoreApplication::translate("rpcn_account_dialog", "RPCN: Account Creation"), QCoreApplication::translate("bpm", "Please enter your username.\n\nNote that these restrictions apply:\n- Username must be between 3 and 16 characters\n- Username can only contain a-z A-Z 0-9 '-' '_'\n- Username is case sensitive"), {},
 			[&win](const std::string& username)
 		{
-			ask_password(win, QCoreApplication::translate("bpm", "RPCN: Account Creation"), QCoreApplication::translate("bpm", "Please choose your password."), [&win, username](const std::string& password)
+			ask_password(win, QCoreApplication::translate("rpcn_account_dialog", "RPCN: Account Creation"), QCoreApplication::translate("bpm", "Please choose your password."), [&win, username](const std::string& password)
 			{
-				ask_email(win, QCoreApplication::translate("bpm", "RPCN: Account Creation"), QCoreApplication::translate("bpm", "An email address is required, please note:\n- A valid email is needed to receive the token that validates your account.\n- Your email won't be used for anything beyond sending you this token or the password reset token."),
+				ask_email(win, QCoreApplication::translate("rpcn_account_dialog", "RPCN: Account Creation"), QCoreApplication::translate("bpm", "An email address is required, please note:\n- A valid email is needed to receive the token that validates your account.\n- Your email won't be used for anything beyond sending you this token or the password reset token."),
 					[&win, username, password](const std::string& email)
 				{
-					win.ask(QCoreApplication::translate("bpm", "RPCN: Account Creation"), QCoreApplication::translate("bpm", "You are about to create an account with:\n- Username: %0\n- Email: %1\n\nIs this correct?").arg(QString::fromStdString(username)).arg(QString::fromStdString(email)), QCoreApplication::translate("bpm", "Create"),
+					win.ask(QCoreApplication::translate("rpcn_account_dialog", "RPCN: Account Creation"), QCoreApplication::translate("bpm", "You are about to create an account with:\n- Username: %0\n- Email: %1\n\nIs this correct?").arg(QString::fromStdString(username)).arg(QString::fromStdString(email)), QCoreApplication::translate("bpm", "Create"),
 						[&win, username, password, email]()
 					{
 						win.run_async<rpcn_result>(QCoreApplication::translate("bpm", "Creating your account..."), [username, password, email]()
@@ -177,13 +177,13 @@ namespace bpm
 								QString message;
 								switch (error)
 								{
-								case rpcn::ErrorType::CreationExistingUsername: message = QCoreApplication::translate("bpm", "An account with that username already exists!"); break;
-								case rpcn::ErrorType::CreationBannedEmailProvider: message = QCoreApplication::translate("bpm", "This email provider is banned!"); break;
-								case rpcn::ErrorType::CreationExistingEmail: message = QCoreApplication::translate("bpm", "An account with that email already exists!"); break;
-								case rpcn::ErrorType::CreationError: message = QCoreApplication::translate("bpm", "Unknown creation error!"); break;
-								default: message = QCoreApplication::translate("bpm", "Unknown error"); break;
+								case rpcn::ErrorType::CreationExistingUsername: message = QCoreApplication::translate("rpcn_account_dialog", "An account with that username already exists!"); break;
+								case rpcn::ErrorType::CreationBannedEmailProvider: message = QCoreApplication::translate("rpcn_account_dialog", "This email provider is banned!"); break;
+								case rpcn::ErrorType::CreationExistingEmail: message = QCoreApplication::translate("rpcn_account_dialog", "An account with that email already exists!"); break;
+								case rpcn::ErrorType::CreationError: message = QCoreApplication::translate("rpcn_account_dialog", "Unknown creation error!"); break;
+								default: message = QCoreApplication::translate("rpcn_account_dialog", "Unknown error"); break;
 								}
-								result.error = QCoreApplication::translate("bpm", "Failed to create the account:\n%0").arg(message);
+								result.error = QCoreApplication::translate("rpcn_account_dialog", "Failed to create the account:\n%0").arg(message);
 							}
 
 							return result;
@@ -191,7 +191,7 @@ namespace bpm
 						{
 							if (!result.error.isEmpty())
 							{
-								show_result(win, QCoreApplication::translate("bpm", "Error Creating Account!"), result);
+								show_result(win, QCoreApplication::translate("rpcn_account_dialog", "Error Creating Account!"), result);
 								return;
 							}
 
@@ -217,9 +217,9 @@ namespace bpm
 
 	static void reset_password(window& win, const std::string& username)
 	{
-		ask_token(win, QCoreApplication::translate("bpm", "RPCN: Change Password"), QCoreApplication::translate("bpm", "Please enter the password reset token you received:"), false, [&win, username](const std::string& token)
+		ask_token(win, QCoreApplication::translate("rpcn_account_edit_dialog", "RPCN: Change Password"), QCoreApplication::translate("rpcn_account_edit_dialog", "Please enter the password reset token you received:"), false, [&win, username](const std::string& token)
 		{
-			ask_password(win, QCoreApplication::translate("bpm", "RPCN: Change Password"), QCoreApplication::translate("bpm", "Please enter your new password:"), [&win, username, token](const std::string& password)
+			ask_password(win, QCoreApplication::translate("rpcn_account_edit_dialog", "RPCN: Change Password"), QCoreApplication::translate("rpcn_account_edit_dialog", "Please enter your new password:"), [&win, username, token](const std::string& password)
 			{
 				win.run_async<rpcn_result>(QCoreApplication::translate("bpm", "Changing your password..."), [username, token, password]()
 				{
@@ -232,18 +232,18 @@ namespace bpm
 						QString message;
 						switch (error)
 						{
-						case rpcn::ErrorType::Invalid: message = QCoreApplication::translate("bpm", "The server has no email verification and doesn't support password changes!"); break;
-						case rpcn::ErrorType::DbFail: message = QCoreApplication::translate("bpm", "A database related error happened on the server!"); break;
-						case rpcn::ErrorType::TooSoon: message = QCoreApplication::translate("bpm", "You can only ask for a reset password token once every 24 hours!"); break;
-						case rpcn::ErrorType::EmailFail: message = QCoreApplication::translate("bpm", "The mail couldn't be sent successfully!"); break;
-						case rpcn::ErrorType::LoginError: message = QCoreApplication::translate("bpm", "The username/token pair is invalid!"); break;
-						default: message = QCoreApplication::translate("bpm", "Unknown error"); break;
+						case rpcn::ErrorType::Invalid: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The server has no email verification and doesn't support password changes!"); break;
+						case rpcn::ErrorType::DbFail: message = QCoreApplication::translate("rpcn_account_edit_dialog", "A database related error happened on the server!"); break;
+						case rpcn::ErrorType::TooSoon: message = QCoreApplication::translate("rpcn_account_edit_dialog", "You can only ask for a reset password token once every 24 hours!"); break;
+						case rpcn::ErrorType::EmailFail: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The mail couldn't be sent successfully!"); break;
+						case rpcn::ErrorType::LoginError: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The username/token pair is invalid!"); break;
+						default: message = QCoreApplication::translate("rpcn_account_dialog", "Unknown error"); break;
 						}
-						result.error = QCoreApplication::translate("bpm", "Failed to change the password:\n%0").arg(message);
+						result.error = QCoreApplication::translate("rpcn_account_edit_dialog", "Failed to change the password:\n%0").arg(message);
 						return result;
 					}
 
-					result.info = QCoreApplication::translate("bpm", "Your password has been successfully changed!");
+					result.info = QCoreApplication::translate("rpcn_account_edit_dialog", "Your password has been successfully changed!");
 					return result;
 				}, [&win, password](rpcn_result result)
 				{
@@ -253,7 +253,7 @@ namespace bpm
 						g_cfg_rpcn.save();
 					}
 
-					show_result(win, QCoreApplication::translate("bpm", "RPCN: Change Password"), result);
+					show_result(win, QCoreApplication::translate("rpcn_account_edit_dialog", "RPCN: Change Password"), result);
 				});
 			});
 		});
@@ -261,13 +261,13 @@ namespace bpm
 
 	static void change_password(window& win)
 	{
-		ask_username(win, QCoreApplication::translate("bpm", "RPCN: Change Password"), QCoreApplication::translate("bpm", "Please confirm your username:"), QString::fromStdString(g_cfg_rpcn.get_npid()), [&win](const std::string& username)
+		ask_username(win, QCoreApplication::translate("rpcn_account_edit_dialog", "RPCN: Change Password"), QCoreApplication::translate("rpcn_account_edit_dialog", "Please confirm your username:"), QString::fromStdString(g_cfg_rpcn.get_npid()), [&win](const std::string& username)
 		{
 			std::vector<dialog_button> buttons;
 			buttons.push_back({ QCoreApplication::translate("bpm", "Cancel"), nullptr });
 			buttons.push_back({ QCoreApplication::translate("bpm", "No"), [&win, username]()
 			{
-				ask_email(win, QCoreApplication::translate("bpm", "RPCN: Change Password"), QCoreApplication::translate("bpm", "Please enter the email you used to create the account:"), [&win, username](const std::string& email)
+				ask_email(win, QCoreApplication::translate("rpcn_account_edit_dialog", "RPCN: Change Password"), QCoreApplication::translate("rpcn_account_edit_dialog", "Please enter the email you used to create the account:"), [&win, username](const std::string& email)
 				{
 					win.run_async<rpcn_result>(QCoreApplication::translate("bpm", "Sending the password reset token..."), [username, email]()
 					{
@@ -280,18 +280,18 @@ namespace bpm
 							QString message;
 							switch (error)
 							{
-							case rpcn::ErrorType::Invalid: message = QCoreApplication::translate("bpm", "The server has no email verification and doesn't support password changes!"); break;
-							case rpcn::ErrorType::DbFail: message = QCoreApplication::translate("bpm", "A database related error happened on the server!"); break;
-							case rpcn::ErrorType::TooSoon: message = QCoreApplication::translate("bpm", "You can only ask for a reset password token once every 24 hours!"); break;
-							case rpcn::ErrorType::EmailFail: message = QCoreApplication::translate("bpm", "The mail couldn't be sent successfully!"); break;
-							case rpcn::ErrorType::LoginError: message = QCoreApplication::translate("bpm", "The username/email pair is invalid!"); break;
-							default: message = QCoreApplication::translate("bpm", "Unknown error!"); break;
+							case rpcn::ErrorType::Invalid: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The server has no email verification and doesn't support password changes!"); break;
+							case rpcn::ErrorType::DbFail: message = QCoreApplication::translate("rpcn_account_edit_dialog", "A database related error happened on the server!"); break;
+							case rpcn::ErrorType::TooSoon: message = QCoreApplication::translate("rpcn_account_edit_dialog", "You can only ask for a reset password token once every 24 hours!"); break;
+							case rpcn::ErrorType::EmailFail: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The mail couldn't be sent successfully!"); break;
+							case rpcn::ErrorType::LoginError: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The username/email pair is invalid!"); break;
+							default: message = QCoreApplication::translate("rpcn_account_edit_dialog", "Unknown error!"); break;
 							}
-							result.error = QCoreApplication::translate("bpm", "Failed to send the password reset token:\n%0").arg(message);
+							result.error = QCoreApplication::translate("rpcn_account_edit_dialog", "Failed to send the password reset token:\n%0").arg(message);
 							return result;
 						}
 
-						result.info = QCoreApplication::translate("bpm", "The reset password token has successfully been sent!");
+						result.info = QCoreApplication::translate("rpcn_account_edit_dialog", "The reset password token has successfully been sent!");
 						return result;
 					}, [&win, username](rpcn_result result)
 					{
@@ -301,7 +301,7 @@ namespace bpm
 			} });
 			buttons.push_back({ QCoreApplication::translate("bpm", "Yes"), [&win, username]() { reset_password(win, username); } });
 
-			win.push_page(std::make_unique<message_dialog>(win, QCoreApplication::translate("bpm", "RPCN: Change Password"),
+			win.push_page(std::make_unique<message_dialog>(win, QCoreApplication::translate("rpcn_account_edit_dialog", "RPCN: Change Password"),
 				QCoreApplication::translate("bpm", "Do you already have a reset password token?\nNote that the reset password token is different from the email verification token."), std::move(buttons), 0));
 		});
 	}
@@ -387,7 +387,7 @@ namespace bpm
 								{
 									if (!g_cfg_rpcn.add_host(description.trimmed().toStdString(), host.trimmed().toStdString()))
 									{
-										win.show_message(QCoreApplication::translate("bpm", "Existing Server"), QCoreApplication::translate("bpm", "You already have a server with this description & hostname in the list."), true);
+										win.show_message(QCoreApplication::translate("clans_settings_dialog", "Existing Server"), QCoreApplication::translate("clans_settings_dialog", "You already have a server with this description & hostname in the list."), true);
 										return;
 									}
 
@@ -437,7 +437,7 @@ namespace bpm
 				};
 				item.activate = [&win]()
 				{
-					ask_username(win, QCoreApplication::translate("bpm", "RPCN: Username"), QCoreApplication::translate("bpm", "Username of your RPCN account:"), QString::fromStdString(g_cfg_rpcn.get_npid()), [](const std::string& username)
+					ask_username(win, QCoreApplication::translate("rpcn_ask_token_dialog", "RPCN: Username"), QCoreApplication::translate("bpm", "Username of your RPCN account:"), QString::fromStdString(g_cfg_rpcn.get_npid()), [](const std::string& username)
 					{
 						g_cfg_rpcn.set_npid(username);
 						g_cfg_rpcn.save();
@@ -452,11 +452,11 @@ namespace bpm
 				item.value = []() { return g_cfg_rpcn.get_password().empty() ? QCoreApplication::translate("bpm", "Not set") : QCoreApplication::translate("bpm", "Saved"); };
 				item.activate = [&win]()
 				{
-					ask_password(win, QCoreApplication::translate("bpm", "RPCN: Password"), QCoreApplication::translate("bpm", "Please enter your password:"), [&win](const std::string& password)
+					ask_password(win, QCoreApplication::translate("rpcn_ask_password_dialog", "RPCN: Password"), QCoreApplication::translate("rpcn_account_edit_dialog", "Please enter your password:"), [&win](const std::string& password)
 					{
 						g_cfg_rpcn.set_password(password);
 						g_cfg_rpcn.save();
-						win.show_message(QCoreApplication::translate("bpm", "RPCN Password Saved"), QCoreApplication::translate("bpm", "Your password was saved successfully!"));
+						win.show_message(QCoreApplication::translate("rpcn_account_edit_dialog", "RPCN Password Saved"), QCoreApplication::translate("rpcn_account_edit_dialog", "Your password was saved successfully!"));
 					});
 				};
 				items.push_back(std::move(item));
@@ -501,7 +501,7 @@ namespace bpm
 						rpcn_result result;
 						if (connect_rpcn(result.error, true))
 						{
-							result.info = QCoreApplication::translate("bpm", "Your account is valid!");
+							result.info = QCoreApplication::translate("rpcn_account_dialog", "Your account is valid!");
 						}
 						return result;
 					}, [&win](rpcn_result result) { show_result(win, QCoreApplication::translate("bpm", "RPCN Account"), result); });
@@ -520,7 +520,7 @@ namespace bpm
 
 					if (npid.empty() || password.empty())
 					{
-						win.show_message(QCoreApplication::translate("bpm", "Missing Input"), QCoreApplication::translate("bpm", "You need to enter a username and a password!"), true);
+						win.show_message(QCoreApplication::translate("rpcn_account_edit_dialog", "Missing Input"), QCoreApplication::translate("rpcn_account_edit_dialog", "You need to enter a username and a password!"), true);
 						return;
 					}
 
@@ -535,20 +535,20 @@ namespace bpm
 							QString message;
 							switch (error)
 							{
-							case rpcn::ErrorType::Invalid: message = QCoreApplication::translate("bpm", "The server has no email verification and doesn't need a token!"); break;
-							case rpcn::ErrorType::DbFail: message = QCoreApplication::translate("bpm", "A database related error happened on the server!"); break;
-							case rpcn::ErrorType::TooSoon: message = QCoreApplication::translate("bpm", "You can only ask for a token mail once every 24 hours!"); break;
-							case rpcn::ErrorType::EmailFail: message = QCoreApplication::translate("bpm", "The mail couldn't be sent successfully!"); break;
-							case rpcn::ErrorType::LoginError: message = QCoreApplication::translate("bpm", "The username/password pair is invalid!"); break;
-							default: message = QCoreApplication::translate("bpm", "Unknown error"); break;
+							case rpcn::ErrorType::Invalid: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The server has no email verification and doesn't need a token!"); break;
+							case rpcn::ErrorType::DbFail: message = QCoreApplication::translate("rpcn_account_edit_dialog", "A database related error happened on the server!"); break;
+							case rpcn::ErrorType::TooSoon: message = QCoreApplication::translate("rpcn_account_edit_dialog", "You can only ask for a token mail once every 24 hours!"); break;
+							case rpcn::ErrorType::EmailFail: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The mail couldn't be sent successfully!"); break;
+							case rpcn::ErrorType::LoginError: message = QCoreApplication::translate("rpcn_account_edit_dialog", "The username/password pair is invalid!"); break;
+							default: message = QCoreApplication::translate("rpcn_account_dialog", "Unknown error"); break;
 							}
-							result.error = QCoreApplication::translate("bpm", "Failed to send the token:\n%0").arg(message);
+							result.error = QCoreApplication::translate("rpcn_account_edit_dialog", "Failed to send the token:\n%0").arg(message);
 							return result;
 						}
 
-						result.info = QCoreApplication::translate("bpm", "Your token was successfully resent to the email associated with your account!");
+						result.info = QCoreApplication::translate("rpcn_account_edit_dialog", "Your token was successfully resent to the email associated with your account!");
 						return result;
-					}, [&win](rpcn_result result) { show_result(win, QCoreApplication::translate("bpm", "Resend Token"), result); });
+					}, [&win](rpcn_result result) { show_result(win, QCoreApplication::translate("rpcn_account_edit_dialog", "Resend Token"), result); });
 				};
 				items.push_back(std::move(item));
 			}
@@ -572,12 +572,12 @@ namespace bpm
 
 					if (npid.isEmpty() || g_cfg_rpcn.get_password().empty())
 					{
-						win.show_message(QCoreApplication::translate("bpm", "Account Not Configured"), QCoreApplication::translate("bpm", "Please configure your account in the settings before deleting it."), true);
+						win.show_message(QCoreApplication::translate("rpcn_account_edit_dialog", "Account Not Configured"), QCoreApplication::translate("rpcn_account_edit_dialog", "Please configure your account in the settings before deleting it."), true);
 						return;
 					}
 
 					win.ask_text({
-						.title = QCoreApplication::translate("bpm", "Confirm Account Deletion"),
+						.title = QCoreApplication::translate("rpcn_confirm_delete_dialog", "Confirm Account Deletion"),
 						.description = QCoreApplication::translate("bpm", "Are you sure you want to delete RPCN account \"%0\"?\n\nImportant:\nDeleting your account will blacklist your username and email for 3 months.\nTo confirm, type your username.").arg(npid),
 						.max_length = 16,
 						.validate = [npid](const QString& text) -> QString { return text != npid ? QCoreApplication::translate("bpm", "The username doesn't match.") : QString(); },
@@ -594,17 +594,17 @@ namespace bpm
 									QString message;
 									switch (error)
 									{
-									case rpcn::ErrorType::LoginError: message = QCoreApplication::translate("bpm", "Invalid login or password."); break;
-									case rpcn::ErrorType::LoginAlreadyLoggedIn: message = QCoreApplication::translate("bpm", "Cannot delete a currently logged-in account."); break;
-									default: message = QCoreApplication::translate("bpm", "An unknown error occurred."); break;
+									case rpcn::ErrorType::LoginError: message = QCoreApplication::translate("rpcn_confirm_delete_dialog", "Invalid login or password."); break;
+									case rpcn::ErrorType::LoginAlreadyLoggedIn: message = QCoreApplication::translate("rpcn_confirm_delete_dialog", "Cannot delete a currently logged-in account."); break;
+									default: message = QCoreApplication::translate("rpcn_confirm_delete_dialog", "An unknown error occurred."); break;
 									}
 									result.error = QCoreApplication::translate("bpm", "Failed to delete the account:\n%0").arg(message);
 									return result;
 								}
 
-								result.info = QCoreApplication::translate("bpm", "Your account has been successfully deleted.");
+								result.info = QCoreApplication::translate("rpcn_confirm_delete_dialog", "Your account has been successfully deleted.");
 								return result;
-							}, [&win](rpcn_result result) { show_result(win, QCoreApplication::translate("bpm", "Delete Account"), result); });
+							}, [&win](rpcn_result result) { show_result(win, QCoreApplication::translate("rpcn_account_edit_dialog", "Delete Account"), result); });
 						},
 					});
 				};
@@ -724,8 +724,8 @@ namespace bpm
 		case rpcn::ErrorType::NoError: return {};
 		case rpcn::ErrorType::NotFound: return QCoreApplication::translate("bpm", "User \"%0\" was not found.").arg(QString::fromStdString(name));
 		case rpcn::ErrorType::AlreadyFriend: return QCoreApplication::translate("bpm", "You are already friends with \"%0\".").arg(QString::fromStdString(name));
-		case rpcn::ErrorType::Blocked: return QCoreApplication::translate("bpm", "You or the other user have the other blocked.");
-		default: return QCoreApplication::translate("bpm", "An unknown error occurred.");
+		case rpcn::ErrorType::Blocked: return QCoreApplication::translate("rpcn_friends_dialog", "You or the other user have the other blocked.");
+		default: return QCoreApplication::translate("rpcn_confirm_delete_dialog", "An unknown error occurred.");
 		}
 	}
 
@@ -769,7 +769,7 @@ namespace bpm
 					{
 						friend_action(win, raw, state, QCoreApplication::translate("bpm", "Removing friend..."), [name](rpcn::rpcn_client& rpcn)
 						{
-							return rpcn.remove_friend(name) ? QString() : QCoreApplication::translate("bpm", "An error occurred while trying to remove a friend!");
+							return rpcn.remove_friend(name) ? QString() : QCoreApplication::translate("rpcn_friends_dialog", "An error occurred while trying to remove a friend!");
 						});
 					}, true);
 				};
@@ -793,7 +793,7 @@ namespace bpm
 						{
 							friend_action(win, raw, state, QCoreApplication::translate("bpm", "Rejecting request..."), [name](rpcn::rpcn_client& rpcn)
 							{
-								return rpcn.remove_friend(name) ? QString() : QCoreApplication::translate("bpm", "An error occurred while trying to reject the friend request!");
+								return rpcn.remove_friend(name) ? QString() : QCoreApplication::translate("rpcn_friends_dialog", "An error occurred while trying to reject the friend request!");
 							});
 						}, button_style::danger });
 						buttons.push_back({ QCoreApplication::translate("bpm", "Accept"), [&win, raw, state, name]()
@@ -868,7 +868,7 @@ namespace bpm
 
 		page->add_button(button::triangle, QT_TRANSLATE_NOOP("bpm", "Add Friend"), [&win, raw, state]()
 		{
-			ask_username(win, QCoreApplication::translate("bpm", "Add Friend"), QCoreApplication::translate("bpm", "Username of the friend:"), {}, [&win, raw, state](const std::string& name)
+			ask_username(win, QCoreApplication::translate("rpcn_friends_dialog", "Add Friend"), QCoreApplication::translate("bpm", "Username of the friend:"), {}, [&win, raw, state](const std::string& name)
 			{
 				friend_action(win, raw, state, QCoreApplication::translate("bpm", "Sending friend request..."), [name](rpcn::rpcn_client& rpcn) { return add_friend_error(rpcn, name); });
 			});

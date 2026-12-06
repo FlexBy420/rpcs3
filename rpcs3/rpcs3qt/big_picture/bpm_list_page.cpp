@@ -610,17 +610,20 @@ namespace bpm
 				return 0.0;
 			}
 
-			if (const auto it = m_desc_cache.find(text); it != m_desc_cache.end())
+			const int indent = std::max(0, m_items[i].indent);
+			const QString key = indent ? QString::number(indent) + QChar(0) + text : text;
+
+			if (const auto it = m_desc_cache.find(key); it != m_desc_cache.end())
 			{
 				return it->second;
 			}
 
 			p.save();
 			p.setFont(desc_font);
-			const qreal h = p.boundingRect(QRectF(0, 0, list_w - 48, 100000), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, text).height();
+			const qreal h = p.boundingRect(QRectF(0, 0, list_w - 48 - indent * 56.0, 100000), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, text).height();
 			p.restore();
 
-			m_desc_cache.emplace(text, h);
+			m_desc_cache.emplace(key, h);
 			return h;
 		};
 
@@ -685,8 +688,17 @@ namespace bpm
 			const bool focused = focus_items && i == m_selected;
 			const bool enabled = is_enabled(item);
 			const qreal extra = desc_height(i);
-			const QRectF row(0, iy, list_w, row_height + extra);
-			const QRectF line(0, iy, list_w, row_height);
+			const qreal indent = std::max(0, item.indent) * 56.0;
+			const QRectF row(indent, iy, list_w - indent, row_height + extra);
+			const QRectF line(indent, iy, list_w - indent, row_height);
+
+			if (indent > 0.0)
+			{
+				const qreal gx = indent - 28.0;
+				p.setPen(QPen(QColor(0x4A, 0x50, 0x70), 2.5, Qt::SolidLine, Qt::RoundCap));
+				p.drawLine(QPointF(gx, iy - 8), QPointF(gx, line.center().y()));
+				p.drawLine(QPointF(gx, line.center().y()), QPointF(indent - 8, line.center().y()));
+			}
 
 			// Row
 			p.setPen(Qt::NoPen);
@@ -704,7 +716,7 @@ namespace bpm
 			if (!enabled) fg.setAlpha(110);
 
 			qreal right = line.right() - 24;
-			qreal left = 24;
+			qreal left = indent + 24;
 
 			if (!item.icon.isNull())
 			{
@@ -843,7 +855,7 @@ namespace bpm
 			// Description below the label
 			if (extra > 0.0)
 			{
-				const QRectF desc_rect(24, line.bottom() - 6, list_w - 48, extra - 8);
+				const QRectF desc_rect(indent + 24, line.bottom() - 6, list_w - indent - 48, extra - 8);
 				const qreal scroll = focused ? m_desc_scroll : 0.0;
 
 				QColor desc_color = focused ? QColor(185, 192, 215) : QColor(150, 157, 182);

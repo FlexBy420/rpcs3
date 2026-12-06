@@ -350,7 +350,7 @@ namespace bpm
 				std::vector<dialog_button> buttons;
 				buttons.push_back({ QCoreApplication::translate("bpm", "Cancel"), nullptr });
 				buttons.push_back({ QCoreApplication::translate("bpm", "Don't Create Savestate"), [this, action]() { m_window.power_from_game(action, false); }, button_style::danger });
-				buttons.push_back({ QCoreApplication::translate("bpm", "Create Savestate"), [this, action]() { m_window.power_from_game(action, true); } });
+				buttons.push_back({ QCoreApplication::translate("main_window", "Create Savestate"), [this, action]() { m_window.power_from_game(action, true); } });
 
 				m_window.push_page(std::make_unique<message_dialog>(m_window, title, question + QStringLiteral("\n\n") + QCoreApplication::translate("bpm", "Do you want to create a savestate of the game first?"), std::move(buttons), 0, ui_sound::error));
 			};
@@ -529,13 +529,13 @@ namespace bpm
 			m_window.close_game_menu([]() { g_user_asked_for_screenshot = true; });
 		}});
 
-		m_right.push_back({ .text = QCoreApplication::translate("bpm", "Start/Stop Recording"), .icon = QStringLiteral("video-camera.png"), .activate = [this]()
+		m_right.push_back({ .text = QCoreApplication::translate("shortcut_settings", "Start/Stop Recording"), .icon = QStringLiteral("video-camera.png"), .activate = [this]()
 		{
 			m_window.close_game_menu([]() { g_user_asked_for_recording = true; });
 		}});
 
 		// Settings that can be changed while the game runs
-		header(QCoreApplication::translate("bpm", "Performance Overlay"));
+		header(QCoreApplication::translate("settings_dialog", "Performance Overlay"));
 		toggle(QCoreApplication::translate("bpm", "Show Performance Overlay"), g_cfg.video.perf_overlay.enabled);
 		choice(QCoreApplication::translate("bpm", "Detail Level"), g_cfg.video.perf_overlay.level);
 		toggle(QCoreApplication::translate("bpm", "Framerate Graph"), g_cfg.video.perf_overlay.framerate_graph_enabled);
@@ -583,17 +583,17 @@ namespace bpm
 				set_level(((current() + delta) % count + count) % count);
 			}, .value = [level_name, current]() { return level_name(levels[current()]); }, .dropdown = true });
 		}
-		choice(QCoreApplication::translate("bpm", "Output Scaling"), g_cfg.video.output_scaling);
+		choice(QCoreApplication::translate("settings_dialog", "Output Scaling"), g_cfg.video.output_scaling);
 		number(QCoreApplication::translate("settings_dialog", "RCAS Sharpening Strength"), g_cfg.video.rcas_sharpening_intensity, 5, QStringLiteral("%"), QString());
 		m_right.back().enabled = []() { return g_cfg.video.output_scaling == output_scaling_mode::fsr; };
-		toggle(QCoreApplication::translate("bpm", "Stretch To Display Area"), g_cfg.video.stretch_to_display_area);
+		toggle(QCoreApplication::translate("settings_dialog", "Stretch To Display Area"), g_cfg.video.stretch_to_display_area);
 
 		header(QCoreApplication::translate("bpm", "Advanced"));
 		number(QCoreApplication::translate("bpm", "Max CPU Preemptions"), g_cfg.core.max_cpu_preempt_count_per_frame, 1, QString(), QCoreApplication::translate("bpm", "Off"));
-		number(QCoreApplication::translate("bpm", "VBlank Frequency"), g_cfg.video.vblank_rate, 30, QStringLiteral(" Hz"), QString());
+		number(QCoreApplication::translate("settings_dialog", "VBlank Frequency"), g_cfg.video.vblank_rate, 30, QStringLiteral(" Hz"), QString());
 		toggle(QCoreApplication::translate("bpm", "VBlank NTSC Fixup"), g_cfg.video.vblank_ntsc);
-		number(QCoreApplication::translate("bpm", "Preferred SPU Threads"), g_cfg.core.preferred_spu_threads, 1, QString(), QCoreApplication::translate("bpm", "Auto"));
-		choice(QCoreApplication::translate("bpm", "Sleep Timers Accuracy"), g_cfg.core.sleep_timers_accuracy);
+		number(QCoreApplication::translate("settings_dialog", "Preferred SPU Threads"), g_cfg.core.preferred_spu_threads, 1, QString(), QCoreApplication::translate("bpm", "Auto"));
+		choice(QCoreApplication::translate("settings_dialog", "Sleep Timers Accuracy"), g_cfg.core.sleep_timers_accuracy);
 
 		header(QCoreApplication::translate("bpm", "Audio"));
 		number(QCoreApplication::translate("bpm", "Master Volume"), g_cfg.audio.volume, 5, QStringLiteral("%"), QString());

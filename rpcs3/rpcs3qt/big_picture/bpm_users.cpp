@@ -29,7 +29,7 @@ namespace bpm
 
 		if (!re.match(name).hasMatch())
 		{
-			return QCoreApplication::translate("bpm", "Name must be between 3 and 16 characters and only consist of letters, numbers, underscores, and hyphens.");
+			return QCoreApplication::translate("user_manager_dialog", "Name must be between 3 and 16 characters and only consist of letters, numbers, underscores, and hyphens.");
 		}
 
 		return {};
@@ -62,7 +62,7 @@ namespace bpm
 
 		if (!Emu.IsStopped())
 		{
-			win.ask(QCoreApplication::translate("bpm", "Stop Emulation?"), QCoreApplication::translate("bpm", "In order to change the user you have to stop the emulator first.\n\nStop the emulator now?"), QCoreApplication::translate("bpm", "Stop"), [do_login]()
+			win.ask(QCoreApplication::translate("bpm", "Stop Emulation?"), QCoreApplication::translate("user_manager_dialog", "In order to change the user you have to stop the emulator first.\n\nStop the emulator now?"), QCoreApplication::translate("bpm", "Stop"), [do_login]()
 			{
 				gui_log.notice("Stopping current emulation in order to change the current user.");
 				Emu.GracefulShutdown(false);
@@ -113,7 +113,7 @@ namespace bpm
 						buttons.push_back({ QCoreApplication::translate("bpm", "Rename"), [&win, user_id, name]()
 						{
 							win.ask_text({
-								.title = QCoreApplication::translate("bpm", "Rename User"),
+								.title = QCoreApplication::translate("user_manager_dialog", "Rename User"),
 								.description = QCoreApplication::translate("bpm", "User ID: %0\nOld username: %1").arg(QString::fromStdString(user_id)).arg(name),
 								.text = name,
 								.max_length = 16,
@@ -170,14 +170,14 @@ namespace bpm
 
 				if (smallest >= 100000000)
 				{
-					win.show_message(QCoreApplication::translate("bpm", "Error"), QCoreApplication::translate("bpm", "Cannot add more users."), true);
+					win.show_message(QCoreApplication::translate("bpm", "Error"), QCoreApplication::translate("user_manager_dialog", "Cannot add more users."), true);
 					return;
 				}
 
 				const std::string user_id = fmt::format("%08d", smallest);
 
 				win.ask_text({
-					.title = QCoreApplication::translate("bpm", "New User"),
+					.title = QCoreApplication::translate("user_manager_dialog", "New User"),
 					.description = QCoreApplication::translate("bpm", "New user ID: %0").arg(QString::fromStdString(user_id)),
 					.max_length = 16,
 					.validate = validate_username,
@@ -296,7 +296,7 @@ namespace bpm
 
 					if (!np::avatar::set_selected_avatar(m_user_id, m_paths[m_selected]))
 					{
-						m_window.show_message(QCoreApplication::translate("bpm", "Error"), QCoreApplication::translate("bpm", "Failed to save the avatar of user %0.").arg(QString::fromStdString(m_user_id)), true);
+						m_window.show_message(QCoreApplication::translate("bpm", "Error"), QCoreApplication::translate("avatar_selection_dialog", "Failed to save the avatar of user %0.").arg(QString::fromStdString(m_user_id)), true);
 						break;
 					}
 

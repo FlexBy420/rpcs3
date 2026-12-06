@@ -10,8 +10,11 @@
 #include "Emu/system_utils.hpp"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
+#include <QKeyEvent>
 #include <QFutureWatcher>
 #include <QImageReader>
 #include <QPainter>
@@ -19,6 +22,9 @@
 #include <QtConcurrent>
 
 #include <algorithm>
+#include <cmath>
+
+LOG_CHANNEL(gui_log, "GUI");
 
 namespace bpm
 {
@@ -97,6 +103,60 @@ namespace bpm
 		{
 			m_anim = approach(m_anim, 1.0, dt, 10.0);
 			m_image_fade = approach(m_image_fade, 1.0, dt, 14.0);
+
+			const auto dead_zone = [](qreal value) { return std::abs(value) < 0.25 ? 0.0 : value; };
+			const zoom_input mode = zoom_mode();
+			qreal zoom_axis = 0.0;
+			QPointF pan;
+
+			switch (mode)
+			{
+			case zoom_input::right_stick:
+			case zoom_input::left_stick:
+			{
+				const bool right = mode == zoom_input::right_stick;
+				zoom_axis = -dead_zone(m_window.stick(right).y());
+				pan = m_window.stick(!right);
+				break;
+			}
+			case zoom_input::triggers:
+				zoom_axis = (m_window.is_button_held(button::r2) ? 1.0 : 0.0) - (m_window.is_button_held(button::l2) ? 1.0 : 0.0);
+				pan = m_window.stick(true);
+				break;
+			case zoom_input::count:
+				break;
+			}
+
+			if (zoom_axis != 0.0)
+			{
+				m_zoom_target = std::clamp(m_zoom_target * std::pow(4.0, zoom_axis * dt), 1.0, max_zoom);
+			}
+
+			if (m_zoom_target > 1.0)
+			{
+				m_pan -= QPointF(dead_zone(pan.x()), dead_zone(pan.y())) * (dt * 1400.0);
+			}
+
+			m_zoom = approach(m_zoom, m_zoom_target, dt, 14.0);
+		}
+
+		bool on_key(QKeyEvent* event) override
+		{
+			switch (event->key())
+			{
+			case Qt::Key_Plus:
+			case Qt::Key_Equal:
+				m_zoom_target = std::min(m_zoom_target * 1.25, max_zoom);
+				return true;
+			case Qt::Key_Minus:
+				m_zoom_target = std::max(m_zoom_target / 1.25, 1.0);
+				return true;
+			case Qt::Key_Delete:
+				delete_current();
+				return true;
+			default:
+				return false;
+			}
 		}
 
 		void paint(QPainter& p, const QSizeF& size) override
@@ -110,9 +170,20 @@ namespace bpm
 
 			if (!m_image.isNull())
 			{
+				const QSizeF src_size = m_image.deviceIndependentSize();
+				const qreal fit = std::min(area.width() / src_size.width(), area.height() / src_size.height());
+				const QSizeF image_size = src_size * fit * m_zoom;
+				const qreal limit_x = std::max(0.0, (image_size.width() - area.width()) / 2.0);
+				const qreal limit_y = std::max(0.0, (image_size.height() - area.height()) / 2.0);
+				m_pan = QPointF(std::clamp(m_pan.x(), -limit_x, limit_x), std::clamp(m_pan.y(), -limit_y, limit_y));
+
+				const QPointF center = area.center() + m_pan;
+				const QRectF target(center.x() - image_size.width() / 2.0, center.y() - image_size.height() / 2.0, image_size.width(), image_size.height());
+
 				p.save();
+				p.setClipRect(area, Qt::IntersectClip);
 				p.setOpacity(p.opacity() * (m_image_index == m_index ? m_image_fade : 0.5));
-				draw_pixmap_contain(p, area, m_image);
+				p.drawPixmap(target, m_image, QRectF(m_image.rect()));
 				p.restore();
 			}
 			else if (!m_loading)
@@ -128,6 +199,11 @@ namespace bpm
 
 			QString info = QStringLiteral("%0 / %1").arg(m_index + 1).arg(m_paths.size());
 
+			if (m_zoom_target > 1.0)
+			{
+				info = QStringLiteral("%0%  |  ").arg(std::lround(m_zoom_target * 100)) + info;
+			}
+
 			if (m_image_index == m_index && m_time.isValid())
 			{
 				info = format_date_time(m_time) + QStringLiteral("  |  ") + info;
@@ -139,26 +215,55 @@ namespace bpm
 			p.restore();
 		}
 
-		void on_button(button btn, bool /*is_repeat*/) override
+		void on_button(button btn, bool is_repeat) override
 		{
+			const bool zoomed = m_zoom_target > 1.0;
+			constexpr qreal pan_step = 120.0;
+
+			if (zoomed && zoom_mode() != zoom_input::left_stick)
+			{
+				const QPointF left = m_window.stick(false);
+
+				if ((btn == button::left || btn == button::right || btn == button::up || btn == button::down) && std::hypot(left.x(), left.y()) > 0.3)
+				{
+					return;
+				}
+			}
+
 			switch (btn)
 			{
 			case button::left:
+				if (zoomed) m_pan.rx() += pan_step;
+				else show(-1);
+				break;
+			case button::right:
+				if (zoomed) m_pan.rx() -= pan_step;
+				else show(1);
+				break;
+			case button::up:
+				if (zoomed) m_pan.ry() += pan_step;
+				break;
+			case button::down:
+				if (zoomed) m_pan.ry() -= pan_step;
+				break;
 			case button::l1:
-				if (m_index > 0)
+				show(-1);
+				break;
+			case button::r1:
+				show(1);
+				break;
+			case button::l3:
+			case button::r3:
+				if (!is_repeat && btn == zoom_button() && zoomed)
 				{
-					m_index--;
-					request();
+					reset_zoom();
 					play_ui_sound(ui_sound::cursor);
 				}
 				break;
-			case button::right:
-			case button::r1:
-				if (m_index + 1 < m_paths.size())
+			case button::triangle:
+				if (!is_repeat)
 				{
-					m_index++;
-					request();
-					play_ui_sound(ui_sound::cursor);
+					delete_current();
 				}
 				break;
 			case button::cancel:
@@ -175,7 +280,14 @@ namespace bpm
 
 			if (m_paths.size() > 1)
 			{
-				result.push_back({ button::left, QCoreApplication::translate("bpm", "Previous/Next") });
+				result.push_back({ m_zoom_target > 1.0 ? button::r1 : button::left, QCoreApplication::translate("bpm", "Previous/Next") });
+			}
+
+			result.push_back({ zoom_button(), m_zoom_target > 1.0 ? QCoreApplication::translate("bpm", "Zoom (press to reset)") : QCoreApplication::translate("bpm", "Zoom") });
+
+			if (!m_paths.empty())
+			{
+				result.push_back({ button::triangle, QCoreApplication::translate("bpm", "Delete") });
 			}
 
 			result.push_back({ button::cancel, QCoreApplication::translate("bpm", "Back") });
@@ -185,12 +297,97 @@ namespace bpm
 		qreal backdrop_dim() const override { return 0.9; }
 
 	private:
+		using zoom_input = screenshot_zoom_input;
+		static constexpr qreal max_zoom = 8.0;
+
 		struct loaded
 		{
 			usz index = 0;
 			QImage image;
 			QDateTime time;
 		};
+
+		zoom_input zoom_mode() const
+		{
+			return static_cast<zoom_input>(std::clamp(m_window.get_gui_settings()->GetValue(settings::screenshot_zoom).toInt(), 0, static_cast<int>(zoom_input::count) - 1));
+		}
+
+		button zoom_button() const
+		{
+			switch (zoom_mode())
+			{
+			case zoom_input::left_stick: return button::l3;
+			case zoom_input::triggers: return button::r2;
+			case zoom_input::right_stick:
+			case zoom_input::count: break;
+			}
+			return button::r3;
+		}
+
+		void reset_zoom()
+		{
+			m_zoom_target = 1.0;
+			m_pan = {};
+		}
+
+		void show(s64 delta)
+		{
+			const s64 index = static_cast<s64>(m_index) + delta;
+
+			if (index < 0 || index >= static_cast<s64>(m_paths.size()) || index == static_cast<s64>(m_index))
+			{
+				return;
+			}
+
+			m_index = static_cast<usz>(index);
+			reset_zoom();
+			m_zoom = 1.0;
+			request();
+			play_ui_sound(ui_sound::cursor);
+		}
+
+		void delete_current()
+		{
+			if (m_index >= m_paths.size())
+			{
+				return;
+			}
+
+			m_window.ask(QCoreApplication::translate("bpm", "Delete Screenshot"), QCoreApplication::translate("bpm", "Delete this screenshot?\n\n%0").arg(QDir::toNativeSeparators(m_paths[m_index])), QCoreApplication::translate("bpm", "Delete"),
+				[this, path = m_paths[m_index], alive = m_alive]()
+			{
+				if (!*alive)
+				{
+					return;
+				}
+
+				if (!QFile::remove(path))
+				{
+					m_window.show_message(QCoreApplication::translate("bpm", "Delete Screenshot"), QCoreApplication::translate("bpm", "The screenshot could not be deleted."), true);
+					return;
+				}
+
+				gui_log.notice("Big Picture Mode: deleted screenshot %s", path.toStdString());
+
+				if (const auto it = std::find(m_paths.begin(), m_paths.end(), path); it != m_paths.end())
+				{
+					m_paths.erase(it);
+				}
+
+				if (m_paths.empty())
+				{
+					m_window.pop_page();
+					return;
+				}
+
+				m_index = std::min(m_index, m_paths.size() - 1);
+				m_image = {};
+				m_image_index = umax;
+				reset_zoom();
+				m_zoom = 1.0;
+				request();
+			}, true);
+		}
 
 		void request()
 		{
@@ -226,7 +423,7 @@ namespace bpm
 
 			watcher->setFuture(QtConcurrent::run([index = m_index, path = m_paths[m_index]]()
 			{
-				return loaded{ index, load_scaled(path, 1080), QFileInfo(path).lastModified() };
+				return loaded{ index, load_scaled(path, 2160), QFileInfo(path).lastModified() };
 			}));
 		}
 
@@ -239,6 +436,9 @@ namespace bpm
 		bool m_loading = false;
 		qreal m_anim = 0.0;
 		qreal m_image_fade = 1.0;
+		qreal m_zoom = 1.0;
+		qreal m_zoom_target = 1.0;
+		QPointF m_pan;
 		std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 	};
 
@@ -280,6 +480,12 @@ namespace bpm
 			m_all = watcher->result();
 			m_loading = false;
 			m_loaded = true;
+
+			std::erase_if(m_marked, [this](const QString& path)
+			{
+				return std::none_of(m_all.cbegin(), m_all.cend(), [&path](const screenshot_file& file) { return file.path == path; });
+			});
+
 			apply_filter();
 
 			for (usz i = 0; i < m_shown.size(); i++)
@@ -438,6 +644,87 @@ namespace bpm
 		}
 	}
 
+	void screenshots_page::toggle_mark()
+	{
+		if (m_selected >= m_shown.size())
+		{
+			return;
+		}
+
+		const QString& path = m_all[m_shown[m_selected]].path;
+
+		if (!m_marked.erase(path))
+		{
+			m_marked.insert(path);
+		}
+
+		play_ui_sound(ui_sound::cursor);
+	}
+
+	void screenshots_page::delete_screenshots()
+	{
+		std::vector<QString> paths(m_marked.cbegin(), m_marked.cend());
+
+		if (paths.empty() && m_selected < m_shown.size())
+		{
+			paths.push_back(m_all[m_shown[m_selected]].path);
+		}
+
+		if (paths.empty())
+		{
+			return;
+		}
+
+		const QString text = paths.size() == 1
+			? QCoreApplication::translate("bpm", "Delete this screenshot?\n\n%0").arg(QDir::toNativeSeparators(paths[0]))
+			: QCoreApplication::translate("bpm", "Delete %n selected screenshots?", nullptr, static_cast<int>(paths.size()));
+
+		m_window.ask(paths.size() == 1 ? QCoreApplication::translate("bpm", "Delete Screenshot") : QCoreApplication::translate("bpm", "Delete Screenshots"), text, QCoreApplication::translate("bpm", "Delete"),
+			[this, paths, alive = m_alive]()
+		{
+			if (!*alive)
+			{
+				return;
+			}
+
+			usz failed = 0;
+
+			for (const QString& path : paths)
+			{
+				if (QFile::remove(path))
+				{
+					gui_log.notice("Big Picture Mode: deleted screenshot %s", path.toStdString());
+					m_marked.erase(path);
+					m_thumbs.erase(path);
+					m_requested.erase(path);
+				}
+				else
+				{
+					failed++;
+				}
+			}
+
+			if (failed)
+			{
+				m_window.show_message(paths.size() == 1 ? QCoreApplication::translate("bpm", "Delete Screenshot") : QCoreApplication::translate("bpm", "Delete Screenshots"),
+					QCoreApplication::translate("bpm", "%n screenshot(s) could not be deleted.", nullptr, static_cast<int>(failed)), true);
+			}
+
+			reload();
+		}, true);
+	}
+
+	bool screenshots_page::on_key(QKeyEvent* event)
+	{
+		if (event->key() == Qt::Key_Delete)
+		{
+			delete_screenshots();
+			return true;
+		}
+
+		return false;
+	}
+
 	void screenshots_page::open_game_filter()
 	{
 		std::map<std::string, usz> counts;
@@ -519,6 +806,18 @@ namespace bpm
 				play_ui_sound(ui_sound::cursor);
 			}
 			break;
+		case button::select:
+			if (!is_repeat)
+			{
+				toggle_mark();
+			}
+			break;
+		case button::l3:
+			if (!is_repeat)
+			{
+				delete_screenshots();
+			}
+			break;
 		case button::confirm:
 			if (!is_repeat && m_selected < m_shown.size())
 			{
@@ -545,6 +844,8 @@ namespace bpm
 		if (!m_shown.empty())
 		{
 			result.push_back({ button::confirm, QCoreApplication::translate("bpm", "View") });
+			result.push_back({ button::select, QCoreApplication::translate("bpm", "Mark") });
+			result.push_back({ button::l3, m_marked.empty() ? QCoreApplication::translate("bpm", "Delete") : QCoreApplication::translate("bpm", "Delete (%0)").arg(m_marked.size()) });
 		}
 
 		return result;
@@ -564,7 +865,7 @@ namespace bpm
 			draw_button_glyph(p, button::square, QPointF(x + glyph_w / 2, header_y + header_h / 2), 30);
 			x += glyph_w + 12;
 
-			const QString text = QStringLiteral("%0  %1").arg((m_filter.empty() ? QCoreApplication::translate("bpm", "All Games") : game_name(m_filter)).toUpper()).arg(m_shown.size());
+			const QString text = QStringLiteral("%0  %1").arg((m_filter.empty() ? QCoreApplication::translate("screenshot_manager_dialog", "All Games") : game_name(m_filter)).toUpper()).arg(m_shown.size());
 			const qreal w = std::min(text_width(p, chip_font, text) + 40, size.width() - x - metrics::margin);
 			const QRectF rect(x, header_y, w, header_h);
 			const QColor fg = draw_button_plate(p, rect, 1.0, button_style::normal, header_h / 2);
@@ -656,6 +957,26 @@ namespace bpm
 				ring.setAlphaF(static_cast<float>(focus));
 				p.setPen(QPen(ring, 4.0));
 				p.drawRoundedRect(rect.adjusted(-3, -3, 3, 3), 12, 12);
+			}
+
+			if (m_marked.contains(file.path))
+			{
+				p.setPen(QPen(colors::accent, 3.0));
+				p.setBrush(QColor(0, 0, 0, 90));
+				p.drawRoundedRect(rect, 10, 10);
+
+				const QRectF badge(rect.right() - 44, rect.top() + 10, 34, 34);
+				p.setPen(QPen(colors::focus, 2.0));
+				p.setBrush(colors::accent);
+				p.drawEllipse(badge);
+
+				QPainterPath check;
+				check.moveTo(badge.left() + badge.width() * 0.27, badge.top() + badge.height() * 0.52);
+				check.lineTo(badge.left() + badge.width() * 0.44, badge.top() + badge.height() * 0.68);
+				check.lineTo(badge.left() + badge.width() * 0.74, badge.top() + badge.height() * 0.34);
+				p.setPen(QPen(colors::focus, 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+				p.setBrush(Qt::NoBrush);
+				p.drawPath(check);
 			}
 
 			if (m_filter.empty())

@@ -2,9 +2,11 @@
 #include "bpm_details_page.h"
 #include "bpm_option_pages.h"
 #include "bpm_screenshots_page.h"
+#include "bpm_settings.h"
 #include "bpm_trophies_page.h"
 #include "bpm_window.h"
 
+#include "rpcs3qt/gui_settings.h"
 #include "Emu/System.h"
 #include "Emu/system_utils.hpp"
 #include "Emu/savestate_utils.hpp"
@@ -586,12 +588,15 @@ namespace bpm
 
 		// Info chips
 		{
+			const QStringList hidden_tags = m_window.get_gui_settings()->GetValue(settings::details_hidden_tags).toStringList();
+			const auto shown = [&hidden_tags](detail_tag tag) { return !hidden_tags.contains(detail_tag_key(tag)); };
+
 			std::vector<std::pair<QString, QImage>> chips;
-			chips.emplace_back(m_game->serial, QImage());
-			if (const std::string version = m_game->info->GetGameVersion(); !version.empty() && version != "N/A") chips.emplace_back(QCoreApplication::translate("bpm", "Version %0").arg(QString::fromStdString(version)), QImage());
+			if (shown(detail_tag::serial)) chips.emplace_back(m_game->serial, QImage());
+			if (const std::string version = m_game->info->GetGameVersion(); shown(detail_tag::version) && !version.empty() && version != "N/A") chips.emplace_back(QCoreApplication::translate("bpm", "Version %0").arg(QString::fromStdString(version)), QImage());
 
 			// Disc or digital
-			if (!m_game->info->localized_category.isEmpty())
+			if (shown(detail_tag::category) && !m_game->info->localized_category.isEmpty())
 			{
 				QImage icon;
 				if (m_game->category == game_category::disc) icon = game_library::badge_icon(QStringLiteral("rom"), colors::text);
@@ -599,13 +604,16 @@ namespace bpm
 				chips.emplace_back(m_game->info->localized_category, icon);
 			}
 
-			if (m_game->info->is_iso_file) chips.emplace_back(QStringLiteral("ISO"), QImage());
-			if (fs::is_file(rpcs3::utils::get_custom_config_path(m_game->info->serial))) chips.emplace_back(QCoreApplication::translate("bpm", "Custom configuration"), QImage());
-			if (m_game->info->has_custom_pad_config) chips.emplace_back(QCoreApplication::translate("bpm", "Custom gamepad configuration"), QImage());
+			if (shown(detail_tag::iso) && m_game->info->is_iso_file) chips.emplace_back(QStringLiteral("ISO"), QImage());
+			if (shown(detail_tag::custom_config) && fs::is_file(rpcs3::utils::get_custom_config_path(m_game->info->serial))) chips.emplace_back(QCoreApplication::translate("bpm", "Custom configuration"), QImage());
+			if (shown(detail_tag::custom_pad_config) && m_game->info->has_custom_pad_config) chips.emplace_back(QCoreApplication::translate("bpm", "Custom gamepad configuration"), QImage());
 
-			for (const QString& collection : lib.collections())
+			if (shown(detail_tag::collections))
 			{
-				if (lib.in_collection(collection, m_game)) chips.emplace_back(collection, QImage());
+				for (const QString& collection : lib.collections())
+				{
+					if (lib.in_collection(collection, m_game)) chips.emplace_back(collection, QImage());
+				}
 			}
 
 			const QFont chip_font = make_font(19, QFont::DemiBold);
@@ -644,25 +652,25 @@ namespace bpm
 				cx += cw + 12;
 			};
 
-			if (!m_game->info->compat.text.isEmpty())
+			if (shown(detail_tag::compatibility) && !m_game->info->compat.text.isEmpty())
 			{
 				const QColor c(m_game->info->compat.color);
 				chip(m_game->info->compat.text, c.isValid() ? c : colors::midnight);
 			}
 
 			// Same as the version column of the regular game list
-			if (const QString latest = game_library::update_version(m_game); !latest.isEmpty())
+			if (const QString latest = game_library::update_version(m_game); shown(detail_tag::update) && !latest.isEmpty())
 			{
 				chip(QCoreApplication::translate("bpm", "Update available: %0").arg(latest), colors::peach);
 			}
 
 			// Region of the game
-			if (const QString region = game_library::region_code(m_game->serial); !region.isEmpty())
+			if (const QString region = game_library::region_code(m_game->serial); shown(detail_tag::region) && !region.isEmpty())
 			{
 				chip(game_library::region_name(region), colors::midnight, game_library::badge_icon(region));
 			}
 
-			if (game_library::supports_move(m_game))
+			if (shown(detail_tag::move) && game_library::supports_move(m_game))
 			{
 				chip(QCoreApplication::translate("game_list_frame", "PlayStation Move"), colors::midnight, game_library::badge_icon(QStringLiteral("psmove"), colors::text));
 			}
