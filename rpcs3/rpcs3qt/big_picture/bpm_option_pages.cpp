@@ -1768,7 +1768,7 @@ namespace bpm
 		{
 			list_item item;
 			item.label = QCoreApplication::translate("patch_manager_dialog", "Download latest patches");
-			item.description = QCoreApplication::translate("bpm", "Updates the patch file (patch.yml) like the patch manager does.");
+			item.description = QCoreApplication::translate("bpm", "Updates the patch file (patch.yml).");
 			item.activate = [&win]() { download_patches(win); };
 			items.push_back(std::move(item));
 		}
