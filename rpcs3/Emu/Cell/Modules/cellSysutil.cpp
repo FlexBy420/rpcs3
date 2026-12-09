@@ -13,6 +13,7 @@
 #include "Emu/savestate_utils.hpp"
 #include "cellSysutil.h"
 #include "sysPrxForUser.h"
+#include "Emu/RSX/Overlays/overlay_message.h"
 
 #include "Utilities/StrUtil.h"
 #include "Utilities/lockless.h"
@@ -1017,9 +1018,19 @@ error_code cellSysutilSharedMemoryFree()
 	return CELL_OK;
 }
 
-error_code cellSysutilNotification()
+error_code cellSysutilNotification(vm::cptr<char> param)
 {
-	cellSysutil.todo("cellSysutilNotification()");
+	cellSysutil.warning("cellSysutilNotification(param=%s)", param);
+
+	std::string text;
+
+	if (!param || !vm::read_string(param.addr(), CELL_SYSUTIL_NOTIFICATION_PARAM_SIZE, text) || text.empty())
+	{
+		return CELL_OK;
+	}
+
+	rsx::overlays::queue_message(text, 5'000'000, {}, rsx::overlays::message_pin_location::top_right);
+
 	return CELL_OK;
 }
 
