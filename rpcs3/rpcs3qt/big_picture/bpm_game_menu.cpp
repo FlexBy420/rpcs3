@@ -18,6 +18,9 @@
 #include "Emu/system_config.h"
 #include "Emu/savestate_utils.hpp"
 #include "Emu/Cell/Modules/sceNpTrophy.h"
+#include "Emu/Cell/Modules/cellSysutilAvc2.h"
+#include "Emu/Audio/audio_utils.h"
+#include "Emu/NP/rpcn_config.h"
 #include "Loader/PSF.h"
 #include "Emu/RSX/Overlays/overlay_message.h"
 
@@ -213,6 +216,14 @@ namespace bpm
 			}});
 		}
 
+		if (cfg_rpcn rpcn_cfg; rpcn_cfg.load(), !rpcn_cfg.get_npid().empty() && !rpcn_cfg.get_password().empty())
+		{
+			m_left.push_back({ .text = QCoreApplication::translate("bpm", "Voice Chat"), .icon = QStringLiteral("headphones-solid.png"), .activate = [this]()
+			{
+				open_voice_chat();
+			}});
+		}
+
 		m_left.push_back({ .text = QCoreApplication::translate("bpm", "Savestates"), .icon = QStringLiteral("floppy-disk-solid.png"), .activate = [this]()
 		{
 			open_savestates();
@@ -360,6 +371,97 @@ namespace bpm
 		});
 
 		m_window.push_page(std::move(savestates));
+	}
+
+	void game_menu_page::open_voice_chat()
+	{
+		auto voice_chat = std::make_unique<list_page>(m_window, QT_TRANSLATE_NOOP("bpm", "Voice Chat"), m_game ? m_game->title : QString());
+
+		voice_chat->set_builder([this]()
+		{
+			std::vector<list_item> items;
+
+			{
+				list_item item;
+				item.label = QCoreApplication::translate("bpm", "Enable Voice Chat");
+				item.description = QCoreApplication::translate("bpm", "Sends and receives voice chat in games that support it over RPCN.");
+				item.checked = []() { return g_cfg.net.voice_chat_enabled.get(); };
+				item.change = [this](int)
+				{
+					g_cfg.net.voice_chat_enabled.set(!g_cfg.net.voice_chat_enabled.get());
+					apply_setting_change();
+				};
+				items.push_back(std::move(item));
+			}
+
+			{
+				auto& node = g_cfg.audio.voice_chat_mic_volume;
+				using node_t = std::remove_reference_t<decltype(node)>;
+
+				const auto set_volume = [this, &node](int dir, s64 step)
+				{
+					const s64 value = std::clamp<s64>(static_cast<s64>(node.get()) + dir * step, node_t::min, node_t::max);
+
+					if (value != static_cast<s64>(node.get()))
+					{
+						node.set(static_cast<s32>(value));
+						apply_setting_change();
+					}
+				};
+
+				list_item item;
+				item.label = QCoreApplication::translate("bpm", "Microphone Volume");
+				item.value = [&node]() { return QString::number(node.get()) + QStringLiteral("%"); };
+				item.slider = [&node]() { return static_cast<qreal>(node.get() - node_t::min) / (node_t::max - node_t::min); };
+				item.change = [set_volume](int dir) { set_volume(dir, 1); };
+				item.change_coarse = [set_volume](int dir) { set_volume(dir, 10); };
+				item.enabled = []() { return g_cfg.net.voice_chat_enabled.get(); };
+				items.push_back(std::move(item));
+			}
+
+			{
+				list_item item;
+				item.label = QCoreApplication::translate("bpm", "Mute Microphone");
+				item.checked = []() { return g_fxo->get<audio::audio_fxo>().voice_chat_mic_muted.load(); };
+				item.change = [](int)
+				{
+					auto& muted = g_fxo->get<audio::audio_fxo>().voice_chat_mic_muted;
+					muted = !muted;
+					gui_log.notice("Big Picture Mode: %s the voice chat microphone", muted ? "muted" : "unmuted");
+				};
+				item.enabled = []() { return g_cfg.net.voice_chat_enabled.get(); };
+				items.push_back(std::move(item));
+			}
+
+			items.push_back({ .label = QCoreApplication::translate("bpm", "Players"), .is_header = true });
+
+			const std::vector<avc2_voice_chat_member> members = cellSysutilAvc2GetVoiceChatMembers();
+
+			for (const avc2_voice_chat_member& member : members)
+			{
+				auto muted = std::make_shared<bool>(member.muted);
+
+				list_item item;
+				item.label = QCoreApplication::translate("bpm", "Mute %0").arg(QString::fromStdString(member.npid));
+				item.checked = [muted]() { return *muted; };
+				item.change = [muted, npid = member.npid](int)
+				{
+					*muted = !*muted;
+					gui_log.notice("Big Picture Mode: %s voice chat member '%s'", *muted ? "muted" : "unmuted", npid);
+					cellSysutilAvc2SetVoiceChatMemberMuting(npid, *muted);
+				};
+				items.push_back(std::move(item));
+			}
+
+			if (members.empty())
+			{
+				items.push_back({ .label = QCoreApplication::translate("bpm", "No other players in the voice chat."), .enabled = []() { return false; } });
+			}
+
+			return items;
+		});
+
+		m_window.push_page(std::move(voice_chat));
 	}
 
 	void game_menu_page::open_disc_menu()
@@ -632,7 +734,11 @@ namespace bpm
 	void game_menu_page::setting_changed()
 	{
 		play_ui_sound(ui_sound::cursor);
+		apply_setting_change();
+	}
 
+	void game_menu_page::apply_setting_change()
+	{
 		// Let the emulator apply the change (performance overlay, volume, ...)
 		if (g_emu_callbacks.update_emu_settings)
 		{

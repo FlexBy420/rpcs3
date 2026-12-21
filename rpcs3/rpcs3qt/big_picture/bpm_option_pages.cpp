@@ -189,6 +189,7 @@ namespace bpm
 				{ section::audio, emu_settings_type::EnableTimeStretching, "Buffering", "Enable Time Stretching", t.settings.enable_time_stretching },
 				{ section::audio, emu_settings_type::TimeStretchingThreshold, "Buffering", "Time Stretching Threshold", QString() },
 				{ section::audio, emu_settings_type::MicrophoneType, "Microphone Settings", "Microphone Type:", t.settings.microphone },
+				{ section::audio, emu_settings_type::VoiceChatMicVolume, "Microphone Settings", "Voice Chat Microphone Volume", t.settings.voice_chat_mic_volume },
 				{ section::io, emu_settings_type::GHLtar, "", "Guitar Hero Live Emulated Guitar", t.settings.ghltar },
 				{ section::io, emu_settings_type::USIO, "", "USIO Emulated Mode", t.settings.usio },
 				{ section::io, emu_settings_type::Move, "", "Move Handler", t.settings.move },
@@ -224,6 +225,7 @@ namespace bpm
 				{ section::network, emu_settings_type::DeriveMacFromPsid, "Network Configuration", "Derive ethernet address from PSID", t.settings.derive_mac_from_psid },
 				{ section::network, emu_settings_type::PSNStatus, "PSN Configuration", "PSN Status", t.settings.psn_status },
 				{ section::network, emu_settings_type::EnableClans, "PSN Configuration", "Enable Clans", t.settings.enable_clans },
+				{ section::network, emu_settings_type::EnableVoiceChat, "PSN Configuration", "Enable Voice Chat", t.settings.enable_voice_chat },
 				{ section::advanced, emu_settings_type::AccuratePPUVEST, "Core", "Accurate PPU Vector Estimates", t.settings.accurate_ppuvest },
 				{ section::advanced, emu_settings_type::AccurateRSXAccess, "Core", "Accurate RSX Reservation Access", t.settings.accurate_rsx_access },
 				{ section::advanced, emu_settings_type::AccurateSpuDMA, "Core", "Accurate SPU DMA", t.settings.accurate_spu_dma },
@@ -350,6 +352,7 @@ namespace bpm
 			{
 			case emu_settings_type::ResolutionScale:
 			case emu_settings_type::MasterVolume:
+			case emu_settings_type::VoiceChatMicVolume:
 			case emu_settings_type::TimeStretchingThreshold:
 			case emu_settings_type::ClocksScale:
 			case emu_settings_type::PerfOverlayOpacity:
@@ -397,6 +400,7 @@ namespace bpm
 			{
 			case emu_settings_type::ResolutionScale: return 25;
 			case emu_settings_type::MasterVolume: return 5;
+			case emu_settings_type::VoiceChatMicVolume: return 10;
 			case emu_settings_type::TimeStretchingThreshold: return 5;
 			case emu_settings_type::MaximumCacheSize: return 512;
 			case emu_settings_type::ClocksScale: return 10;

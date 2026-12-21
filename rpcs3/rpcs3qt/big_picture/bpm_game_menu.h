@@ -53,10 +53,12 @@ namespace bpm
 		void move(int delta);
 		void show_column(column col);
 		void setting_changed();
+		void apply_setting_change();
 		void save_state();
 		void load_state(u32 save_index, const QString& text);
 		void open_savestates();
 		void open_power_menu();
+		void open_voice_chat();
 		void open_disc_menu();
 		void change_disc(const game_ptr& disc);
 		void eject_disc();
